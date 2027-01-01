@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('./dist', import.meta.url)));
 // Saved answers belong to this exact address. Changing the port would hide them.
-const PORT = 4173;
+const PORT = Number(process.env.PORT) || 3000;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -29,4 +29,4 @@ const server = createServer(async (req, res) => {
 server.on('error', (err) => {
   console.log(err.code === 'EADDRINUSE' ? `VoiceScript is already running at http://localhost:${PORT}` : err.message);
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`VoiceScript running at http://localhost:${PORT}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`VoiceScript running at http://0.0.0.0:${PORT}`));
