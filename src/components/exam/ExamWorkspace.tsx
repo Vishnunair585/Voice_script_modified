@@ -4,7 +4,11 @@ import {
   ExamPaper,
   CandidateAnswer,
   ExamAuditLogEntry,
+  SheetSize,
+  SheetOrientation,
 } from "../../types";
+import { getSheetDimensions } from "../../lib/sheetDimensions";
+import { latexToSpokenEnglish } from "../../lib/voiceCommands";
 import { ExamTimer } from "./ExamTimer";
 import { QuestionNavigator } from "./QuestionNavigator";
 import { VoiceAnswerEditor } from "./VoiceAnswerEditor";
@@ -39,6 +43,9 @@ interface ExamWorkspaceProps {
   auditLog: ExamAuditLogEntry[];
   onAddAuditLog: (entry: ExamAuditLogEntry) => void;
   onGoToReview: () => void;
+  selectedDialect?: string;
+  sheetSize?: SheetSize;
+  sheetOrientation?: SheetOrientation;
 }
 
 export function ExamWorkspace({
@@ -56,7 +63,11 @@ export function ExamWorkspace({
   auditLog,
   onAddAuditLog,
   onGoToReview,
+  selectedDialect = "en-IN",
+  sheetSize = "A4",
+  sheetOrientation = "Portrait",
 }: ExamWorkspaceProps) {
+  const sheetSpec = getSheetDimensions(sheetSize, sheetOrientation);
   const [currentIndex, setCurrentIndex] = useState(
     initialQuestionIndex !== undefined &&
       initialQuestionIndex >= 0 &&
@@ -186,8 +197,8 @@ export function ExamWorkspace({
   const speakExamText = (text: string) => {
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.95;
+      const utterance = new SpeechSynthesisUtterance(latexToSpokenEnglish(text));
+      utterance.rate = candidate.accommodations.speechRate || 0.95;
       window.speechSynthesis.speak(utterance);
     }
   };
@@ -227,8 +238,11 @@ export function ExamWorkspace({
                 {paper.title}
               </h1>
             </div>
-            <div className="text-[11px] text-[#5e7775] dark:text-stone-400">
-              Candidate: <strong className="text-[#192726] dark:text-stone-200">{candidate.candidateName}</strong> ({candidate.candidateId})
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#5e7775] dark:text-stone-400">
+              <span>Candidate: <strong className="text-[#192726] dark:text-stone-200">{candidate.candidateName}</strong> ({candidate.candidateId})</span>
+              <span className="font-mono font-bold px-1.5 py-0.2 rounded bg-[#fbeee9] dark:bg-[#382320] text-[#b44c33] dark:text-[#f4978e] border border-[#e07a5f]/30">
+                {sheetSpec.label} • {sheetSpec.orientation}
+              </span>
             </div>
           </div>
         </div>
@@ -304,10 +318,11 @@ export function ExamWorkspace({
                 fontSize: fontSize === "normal" ? "large" : fontSize === "large" ? "x-large" : "normal",
               });
             }}
-            className="p-2 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] hover:bg-[#e8f1f0] dark:hover:bg-[#253b3a] text-[#3d5b59] dark:text-[#a5cfcc] text-xs font-bold cursor-pointer"
-            title="Cycle Font Sizing (Normal -> Large -> XL)"
+            className="px-2.5 py-1.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] hover:bg-[#e8f1f0] dark:hover:bg-[#253b3a] text-[#3d5b59] dark:text-[#a5cfcc] text-xs font-extrabold cursor-pointer flex items-center gap-1"
+            title="Cycle Font Sizing (A -> A+ -> A++)"
           >
-            <Type className="w-4 h-4" />
+            <Type className="w-3.5 h-3.5" />
+            <span>{fontSize === "normal" ? "A" : fontSize === "large" ? "A+" : "A++"}</span>
           </button>
 
           {/* Answer progress status pill */}
@@ -414,10 +429,15 @@ export function ExamWorkspace({
             }}
             onNavigateNext={() => handleNavigateQuestion(currentIndex + 1)}
             onNavigatePrev={() => handleNavigateQuestion(currentIndex - 1)}
+            onNavigateToIndex={(idx) => handleNavigateQuestion(idx)}
+            totalQuestions={paper.questions.length}
             onTimeQuery={handleTimeQuery}
             onGoToReview={onGoToReview}
             hasPrev={currentIndex > 0}
             hasNext={currentIndex < paper.questions.length - 1}
+            selectedDialect={selectedDialect}
+            sheetSize={sheetSize}
+            sheetOrientation={sheetOrientation}
           />
         </main>
       </div>

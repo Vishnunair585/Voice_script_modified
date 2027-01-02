@@ -34,18 +34,167 @@ body {
   color: #edf5f4;
 }
 
-/* Accessible Dyslexia Font Accommodation */
-.dyslexia-font {
-  font-family: 'Lexend', ui-sans-serif, sans-serif !important;
-  letter-spacing: 0.05em !important;
-  word-spacing: 0.12em !important;
-  line-height: 1.8 !important;
+/* Accessible Root Font Scaling (applied to html element) */
+html.font-scale-normal {
+  font-size: 16px;
+}
+html.font-scale-large {
+  font-size: 18.5px;
+}
+html.font-scale-x-large {
+  font-size: 21px;
 }
 
-/* High-Contrast Mode for Visually Impaired */
-.high-contrast-mode {
-  --tw-border-opacity: 1 !important;
-  border-width: 2px !important;
+/* Accessible Dyslexia Font Accommodation */
+.dyslexia-font,
+.dyslexia-font body,
+.dyslexia-font h1,
+.dyslexia-font h2,
+.dyslexia-font h3,
+.dyslexia-font h4,
+.dyslexia-font p,
+.dyslexia-font span,
+.dyslexia-font label,
+.dyslexia-font button,
+.dyslexia-font input,
+.dyslexia-font select,
+.dyslexia-font textarea,
+.dyslexia-font li,
+.dyslexia-font a,
+.dyslexia-font strong,
+.dyslexia-font div {
+  font-family: 'Lexend', ui-sans-serif, sans-serif !important;
+  letter-spacing: 0.045em;
+  word-spacing: 0.1em;
+  line-height: 1.65;
+}
+
+/* Keep KaTeX math glyphs & code monospace intact inside dyslexia mode */
+.dyslexia-font .katex,
+.dyslexia-font .katex * {
+  font-family: KaTeX_Main, 'Times New Roman', serif !important;
+  letter-spacing: normal !important;
+  word-spacing: normal !important;
+}
+.dyslexia-font .katex .mathnormal,
+.dyslexia-font .katex .mathit {
+  font-family: KaTeX_Math, 'Times New Roman', serif !important;
+}
+.dyslexia-font .katex .mord.mathrm,
+.dyslexia-font .katex .text {
+  font-family: KaTeX_Main, 'Times New Roman', serif !important;
+}
+.dyslexia-font pre,
+.dyslexia-font code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+
+/* True WCAG AAA High-Contrast Mode for Low-Vision Users */
+.high-contrast-mode,
+body.high-contrast-mode,
+.high-contrast-mode main,
+.high-contrast-mode header,
+.high-contrast-mode footer,
+.high-contrast-mode aside,
+.high-contrast-mode section,
+.high-contrast-mode form {
+  background-color: #000000 !important;
+  background-image: none !important;
+  color: #fde047 !important;
+  border-color: #facc15 !important;
+}
+
+.high-contrast-mode [class*="bg-white"],
+.high-contrast-mode [class*="bg-[#fbf9f5]"],
+.high-contrast-mode [class*="bg-[#f4efe6]"],
+.high-contrast-mode [class*="bg-[#e8f1f0]"],
+.high-contrast-mode [class*="bg-[#fbeee9]"],
+.high-contrast-mode [class*="bg-stone-"],
+.high-contrast-mode [class*="bg-blue-50"],
+.high-contrast-mode [class*="bg-emerald-50"],
+.high-contrast-mode [class*="bg-amber-50"],
+.high-contrast-mode [class*="bg-red-50"] {
+  background-color: #0a0a0a !important;
+  color: #fde047 !important;
+  border-color: #facc15 !important;
+}
+
+.high-contrast-mode [class*="text-[#192726]"],
+.high-contrast-mode [class*="text-[#3d5b59]"],
+.high-contrast-mode [class*="text-[#5e7775]"],
+.high-contrast-mode [class*="text-stone-"],
+.high-contrast-mode [class*="text-gray-"],
+.high-contrast-mode [class*="text-blue-"],
+.high-contrast-mode [class*="text-emerald-"],
+.high-contrast-mode [class*="text-amber-9"],
+.high-contrast-mode [class*="text-amber-8"],
+.high-contrast-mode [class*="text-teal-"] {
+  color: #fde047 !important;
+}
+
+.high-contrast-mode input,
+.high-contrast-mode select,
+.high-contrast-mode textarea {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #facc15 !important;
+}
+
+.high-contrast-mode input::placeholder,
+.high-contrast-mode textarea::placeholder {
+  color: #fcd34d !important;
+  opacity: 0.75;
+}
+
+.high-contrast-mode button {
+  border-color: #facc15 !important;
+}
+
+.high-contrast-mode button[class*="bg-[#e07a5f]"],
+.high-contrast-mode button[class*="bg-[#3d5b59]"],
+.high-contrast-mode button[class*="bg-emerald-600"],
+.high-contrast-mode button[class*="bg-blue-600"],
+.high-contrast-mode button[class*="bg-amber-400"],
+.high-contrast-mode button[class*="bg-yellow-400"] {
+  background-color: #facc15 !important;
+  color: #000000 !important;
+  border: 2px solid #ffffff !important;
+  font-weight: 900 !important;
+}
+
+.high-contrast-mode button[class*="bg-[#e07a5f]"] *,
+.high-contrast-mode button[class*="bg-[#3d5b59]"] *,
+.high-contrast-mode button[class*="bg-emerald-600"] *,
+.high-contrast-mode button[class*="bg-blue-600"] *,
+.high-contrast-mode button[class*="bg-amber-400"] *,
+.high-contrast-mode button[class*="bg-yellow-400"] * {
+  color: #000000 !important;
+}
+
+.high-contrast-mode .katex,
+.high-contrast-mode .katex * {
+  color: #fde047 !important;
+}
+
+.high-contrast-mode .border,
+.high-contrast-mode [class*="border-"] {
+  border-color: #facc15 !important;
+}
+
+.high-contrast-mode [class*="shadow"] {
+  box-shadow: none !important;
+}
+
+.high-contrast-mode a {
+  color: #38bdf8 !important;
+  text-decoration: underline !important;
+}
+
+.high-contrast-mode input[type="checkbox"] {
+  accent-color: #facc15 !important;
+  outline: 2px solid #facc15;
 }
 
 /* Active Voice Scribe Outer Pulse (Teal & Salmon Pulse) */
@@ -87,3 +236,309 @@ body {
 .transcript-gradient {
   mask-image: linear-gradient(to bottom, black 85%, transparent 100%);
 }
+
+/* ===================================================================== */
+/* VoiceScript Intro Splash — Cross-Browser GPU-Accelerated CSS Engine   */
+/* ===================================================================== */
+.vs-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 44%, #264240 0%, #162726 58%, #0f1b1a 100%);
+  color: #fbf9f5;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  transition: transform 0.62s cubic-bezier(0.76, 0, 0.24, 1), opacity 0.5s ease;
+}
+
+.vs-intro-overlay.vs-intro-exiting {
+  transform: translate3d(0, -100%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Protect intro appearance when High-Contrast Mode is enabled */
+.high-contrast-mode .vs-intro-overlay {
+  background: #000000 !important;
+  color: #fde047 !important;
+  border-color: #facc15 !important;
+}
+
+.vs-intro-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 44%,
+    rgba(224, 122, 95, 0.26) 0%,
+    rgba(61, 91, 89, 0.4) 30%,
+    rgba(22, 39, 38, 0) 68%
+  );
+  animation: vs-glow-breathe 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes vs-glow-breathe {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.vs-intro-ring {
+  position: absolute;
+  width: 192px;
+  height: 192px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(224, 122, 95, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.45);
+  animation: vs-sonar-ring 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes vs-sonar-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  28% {
+    opacity: 0.42;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.85);
+  }
+}
+
+.vs-intro-logo-wrap {
+  position: relative;
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  transform: scale(0.6) rotate(-8deg);
+  filter: drop-shadow(0 22px 48px rgba(0, 0, 0, 0.48));
+  animation: vs-logo-pop 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
+}
+
+@keyframes vs-logo-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.vs-svg-draw {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: vs-stroke-draw 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vs-svg-draw-long {
+  stroke-dasharray: 520;
+  stroke-dashoffset: 520;
+  animation: vs-stroke-draw-long 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+}
+
+@keyframes vs-stroke-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes vs-stroke-draw-long {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.vs-svg-mic {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  opacity: 0;
+  transform: scaleY(0.15);
+  animation: vs-mic-rise 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards;
+}
+
+@keyframes vs-mic-rise {
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.vs-svg-nib {
+  opacity: 0;
+  transform: translateY(-10px);
+  animation: vs-nib-drop 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0.45s forwards;
+}
+
+@keyframes vs-nib-drop {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vs-svg-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  transform: scale(0);
+  animation: vs-dot-pop 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.68s forwards;
+}
+
+@keyframes vs-dot-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.32);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.vs-intro-fadein {
+  opacity: 0;
+  animation: vs-simple-fade 0.4s ease forwards;
+}
+
+@keyframes vs-simple-fade {
+  to {
+    opacity: 0.32;
+  }
+}
+
+.vs-intro-letter {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 24px, 0);
+  animation: vs-letter-up 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes vs-letter-up {
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.vs-intro-bar {
+  display: block;
+  width: 6px;
+  height: 24px;
+  border-radius: 9999px;
+  background: linear-gradient(to top, #e07a5f, #fbf9f5);
+  transform-origin: center;
+  opacity: 0;
+  transform: scaleY(0.15);
+  animation: vs-wave-bar 1.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes vs-wave-bar {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+  28% {
+    opacity: 1;
+    transform: scaleY(var(--bar-peak, 1.1));
+  }
+  58% {
+    opacity: 0.92;
+    transform: scaleY(0.32);
+  }
+  80% {
+    opacity: 1;
+    transform: scaleY(var(--bar-mid, 0.78));
+  }
+  100% {
+    opacity: 0.7;
+    transform: scaleY(0.14);
+  }
+}
+
+.vs-intro-tagline {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  animation: vs-tagline-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) 1.15s forwards;
+}
+
+@keyframes vs-tagline-in {
+  to {
+    opacity: 0.92;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.vs-intro-progress {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #e07a5f 0%, #f4a28c 55%, #fbf9f5 100%);
+  animation: vs-progress-fill 2.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vs-progress-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-intro-overlay {
+    transition: opacity 0.4s ease;
+  }
+  .vs-intro-overlay.vs-intro-exiting {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  .vs-intro-ring {
+    display: none;
+  }
+  .vs-intro-logo-wrap,
+  .vs-intro-letter,
+  .vs-intro-tagline,
+  .vs-svg-mic,
+  .vs-svg-nib,
+  .vs-svg-dot,
+  .vs-intro-bar {
+    animation-duration: 0.35s !important;
+    animation-delay: 0s !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .vs-svg-draw,
+  .vs-svg-draw-long {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+  .vs-intro-progress {
+    animation-duration: 1.2s !important;
+  }
+}
+

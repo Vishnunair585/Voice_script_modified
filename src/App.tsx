@@ -70,8 +70,17 @@ import {
   saveScribeDraft,
 } from "./lib/storage";
 import { requestPersistentStorage } from "./lib/persist";
-import { createRecognizer, FATAL_SPEECH_ERRORS } from "./lib/offlineSpeech";
+import {
+  createRecognizer,
+  FATAL_SPEECH_ERRORS,
+  formatSpeechErrorMessage,
+  isPermissionPolicyError,
+} from "./lib/offlineSpeech";
 import { OfflineSpeechBanner } from "./components/OfflineSpeechBanner";
+import { GlobalVoiceNavBar } from "./components/GlobalVoiceNavBar";
+import { VoiceScriptLogo } from "./components/VoiceScriptLogo";
+import { IntroSplash } from "./components/IntroSplash";
+import { getSheetDimensions } from "./lib/sheetDimensions";
 import { formatAnswerLocally } from "./lib/localFormat";
 import { parseVoiceCommand } from "./lib/voiceCommands";
 import { SAMPLE_EXAM_PAPERS, DEFAULT_EXAM_PAPER } from "./lib/sampleQuestions";
@@ -130,6 +139,8 @@ export default function App() {
   // App screen navigation
   const [screen, setScreen] = useState<ScreenState>("SETUP_VIEW");
   const [screenHistory, setScreenHistory] = useState<ScreenState[]>([]);
+  // Play animated intro on first load and every page refresh
+  const [showIntro, setShowIntro] = useState(true);
 
   // Navigation management with history tracking
   const examStartedRef = useRef(false);
@@ -231,7 +242,7 @@ export default function App() {
   const [subject, setSubject] = useState<Subject>("General");
   const [studentName, setStudentName] = useState("");
   const [examinerName, setExaminerName] = useState("");
-  const [setupSubmitted, setSetupSubmitted] = useState(false);
+  const sheetSpec = getSheetDimensions(sheetSize, sheetOrientation);
 
   // Scribe Live Data State
   const [isListening, setIsListening] = useState(false);
@@ -265,9 +276,144 @@ export default function App() {
   const hasAnnouncedMicActiveRef = useRef<boolean>(false);
   isListeningRef.current = isListening;
 
+  // Offline Web Audio Mic Level Calibration (works even if SpeechRecognition policy is blocked)
+  const [micCalibrating, setMicCalibrating] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micCalibStatus, setMicCalibStatus] = useState<"idle" | "ok" | "denied">("idle");
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micAudioCtxRef = useRef<AudioContext | null>(null);
+  const micRafRef = useRef<number | null>(null);
+
+  const stopMicCalibration = () => {
+    if (micRafRef.current !== null) {
+      cancelAnimationFrame(micRafRef.current);
+      micRafRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
+    }
+    if (micAudioCtxRef.current) {
+      micAudioCtxRef.current.close().catch(() => {});
+      micAudioCtxRef.current = null;
+    }
+    setMicCalibrating(false);
+    setMicLevel(0);
+  };
+
+  const toggleMicCalibration = async () => {
+    if (micCalibrating) {
+      stopMicCalibration();
+      return;
+    }
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMicCalibStatus("denied");
+        return;
+      }
+      const stream = await getCleanMicAudioStream();
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      micStreamRef.current = stream;
+      micAudioCtxRef.current = ctx;
+      setMicCalibrating(true);
+      setMicCalibStatus("ok");
+      soundFeedback.play("mic_on");
+
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+        const pct = Math.min(100, Math.round((avg / 90) * 100));
+        setMicLevel(pct);
+        micRafRef.current = requestAnimationFrame(tick);
+      };
+      micRafRef.current = requestAnimationFrame(tick);
+    } catch {
+      setMicCalibStatus("denied");
+      setMicCalibrating(false);
+      setMicLevel(0);
+    }
+  };
+
+  useEffect(() => {
+    if (screen !== "SETUP_VIEW" && micCalibrating) {
+      stopMicCalibration();
+    }
+  }, [screen, micCalibrating]);
+
+  useEffect(() => {
+    return () => {
+      stopMicCalibration();
+    };
+  }, []);
+
   useEffect(() => {
     soundFeedback.setEnabled(audioCuesEnabled);
   }, [audioCuesEnabled]);
+
+  // Apply root-level scaling, dyslexia font, and high-contrast mode across the entire document
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+
+    html.classList.remove("font-scale-normal", "font-scale-large", "font-scale-x-large");
+    const scaleClass =
+      appFontSize === "x-large"
+        ? "font-scale-x-large"
+        : appFontSize === "large"
+        ? "font-scale-large"
+        : "font-scale-normal";
+    html.classList.add(scaleClass);
+
+    html.classList.toggle("dyslexia-font", dyslexiaFontEnabled);
+    body.classList.toggle("dyslexia-font", dyslexiaFontEnabled);
+
+    html.classList.toggle("high-contrast-mode", highContrastEnabled);
+    body.classList.toggle("high-contrast-mode", highContrastEnabled);
+  }, [appFontSize, dyslexiaFontEnabled, highContrastEnabled]);
+
+  const handleToggleAudioCues = (next?: boolean) => {
+    setAudioCuesEnabled((prev) => {
+      const val = typeof next === "boolean" ? next : !prev;
+      soundFeedback.setEnabled(val);
+      if (val) {
+        soundFeedback.play("command_success");
+      }
+      return val;
+    });
+  };
+
+  const handleToggleDyslexia = (next?: boolean) => {
+    setDyslexiaFontEnabled((prev) => {
+      const val = typeof next === "boolean" ? next : !prev;
+      soundFeedback.play("command_success");
+      return val;
+    });
+  };
+
+  const handleToggleHighContrast = (next?: boolean) => {
+    setHighContrastEnabled((prev) => {
+      const val = typeof next === "boolean" ? next : !prev;
+      soundFeedback.play("command_success");
+      return val;
+    });
+  };
+
+  const handleCycleFontSize = () => {
+    setAppFontSize((p) => {
+      const next = p === "normal" ? "large" : p === "large" ? "x-large" : "normal";
+      soundFeedback.play("command_success");
+      return next;
+    });
+  };
 
   // Multi-Page Document State for Scriptorium Workspace
   const [documentPages, setDocumentPages] = useState<DocumentPage[]>([
@@ -537,6 +683,8 @@ export default function App() {
         setExamRemainingSeconds(saved.remainingSeconds);
         setExamMicOn(Boolean(saved.micOn));
         if (saved.examinerName) setExaminerName(saved.examinerName);
+        if (saved.sheetSize) setSheetSize(saved.sheetSize);
+        if (saved.sheetOrientation) setSheetOrientation(saved.sheetOrientation);
         setExamStarted(started);
         examPhaseRef.current = phase;
         setExamAuditLog([
@@ -595,9 +743,12 @@ export default function App() {
       micOn: examMicOn,
       pendingSpeech: examPendingSpeech,
       examinerName,
+      sheetSize,
+      sheetOrientation,
     }).then((ok) => setSaveFailed(!ok));
   }, [hydrated, screen, examStarted, examCandidate, examPaper, examCurrentQuestionIndex, examAnswers,
-      examRemainingSeconds, examAuditLog, examMicOn, examPendingSpeech, examReceipt, examinerName]);
+      examRemainingSeconds, examAuditLog, examMicOn, examPendingSpeech, examReceipt, examinerName,
+      sheetSize, sheetOrientation]);
 
   // The countdown lives here so that it also runs on the review screen.
   remainingRef.current = examRemainingSeconds;
@@ -615,7 +766,7 @@ export default function App() {
     if (hydrated && examStarted && examRemainingSeconds <= 0) handleConfirmFinalSubmit();
   }, [hydrated, examStarted, examRemainingSeconds]);
 
-  const handleCandidateLogin = (candidate: ExamCandidate, paper: ExamPaper) => {
+  const handleCandidateLogin = (candidate: ExamCandidate, paper: ExamPaper, invigilatorName: string) => {
     if (examStartedRef.current) {
       navigateTo("EXAM_WORKSPACE");
       return;
@@ -627,6 +778,16 @@ export default function App() {
     setExamPendingSpeech(null);
     setExamCandidate(candidate);
     setExamPaper(paper);
+    setStudentName(candidate.candidateName);
+    if (invigilatorName.trim()) {
+      setExaminerName(invigilatorName.trim());
+    }
+    // Sync candidate accommodations to global accessibility state
+    setHighContrastEnabled(candidate.accommodations.highContrast);
+    setDyslexiaFontEnabled(candidate.accommodations.dyslexiaFont);
+    setAppFontSize(candidate.accommodations.fontSize);
+    setAudioCuesEnabled(candidate.accommodations.soundEffects);
+    soundFeedback.setEnabled(candidate.accommodations.soundEffects);
 
     // Compute duration with accommodations extra time
     const multiplier =
@@ -670,6 +831,7 @@ export default function App() {
       return;
     }
     setExamStarted(true);
+    setExamMicOn(true);
     setExamCurrentQuestionIndex(0);
     const entry = createAuditEntry(
       "EXAM_START",
@@ -1435,15 +1597,13 @@ export default function App() {
 
       recognition.onerror = (event: any) => {
         console.error("Speech Recognition Error:", event.error);
-        if (event.error === "not-allowed") {
-          setErrorMessage(
-            "Microphone permission was denied. Please allow microphone access in your browser settings to speak your answers.",
-          );
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          setWarningMessage(formatSpeechErrorMessage(event.error));
         } else if (event.error === "no-speech") {
           // Standard no-speech silent block
         } else {
-          setErrorMessage(
-            `Microphone error: ${event.error}. Please try reloading the app.`,
+          setWarningMessage(
+            `Microphone notice: ${formatSpeechErrorMessage(event.error)}`
           );
         }
         if (FATAL_SPEECH_ERRORS.has(event.error)) isListeningRef.current = false;
@@ -1473,7 +1633,11 @@ export default function App() {
       recognition.start();
     } catch (err: any) {
       console.error(err);
-      setErrorMessage(`Could not start voice scribe: ${err.message || err}`);
+      if (isPermissionPolicyError(err)) {
+        setWarningMessage(formatSpeechErrorMessage(err));
+      } else {
+        setErrorMessage(`Could not start voice scribe: ${formatSpeechErrorMessage(err)}`);
+      }
       setIsListening(false);
     }
   };
@@ -1640,20 +1804,6 @@ export default function App() {
     }
   };
 
-  const handleStartProject = () => {
-    setSetupSubmitted(true);
-    const hasStudent = studentName.trim().length > 0;
-    const hasExaminer = examinerName.trim().length > 0;
-    if (!hasStudent || !hasExaminer) {
-      setWarningMessage(
-        "Both Student Candidate Name and Authorized Room Invigilator Name are strictly required to create the scribe document and open the workspace. Please enter both names."
-      );
-      return;
-    }
-    setWarningMessage(null);
-    navigateTo("WORKSPACE_VIEW");
-  };
-
   // Keyboard shortcuts and previous page navigation listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1738,9 +1888,7 @@ export default function App() {
     <div
       className={`min-h-screen bg-[#fbf9f5] dark:bg-[#121e1d] flex flex-col justify-between text-[#192726] dark:text-[#edf5f4] antialiased transition-colors duration-300 ${
         dyslexiaFontEnabled ? "dyslexia-font" : ""
-      } ${highContrastEnabled ? "high-contrast-mode" : ""} ${
-        appFontSize === "x-large" ? "text-lg" : appFontSize === "large" ? "text-base" : "text-sm"
-      }`}
+      } ${highContrastEnabled ? "high-contrast-mode" : ""}`}
     >
       {/* ACCESSIBILITY & SYSTEM BANNER */}
       <div className="w-full bg-[#e8f1f0] dark:bg-[#1d2d2c] text-[#3d5b59] dark:text-[#a5cfcc] text-center py-2 px-4 sm:px-6 text-xs sm:text-sm font-semibold tracking-wide flex items-center justify-between border-b border-[#3d5b59]/20 shadow-xs transition-colors duration-300">
@@ -1774,9 +1922,7 @@ export default function App() {
               </button>
             )}
 
-            <div className="bg-[#3d5b59] p-2.5 rounded-xl text-[#e07a5f] shadow-md">
-              <Mic className="w-5 h-5 text-white" />
-            </div>
+            <VoiceScriptLogo size={42} className="shrink-0 drop-shadow-sm rounded-xl" />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#192726] dark:text-white leading-none">
@@ -1798,9 +1944,16 @@ export default function App() {
               {/* Font Size Cycler */}
               <button
                 type="button"
-                onClick={() => setAppFontSize((p) => p === "normal" ? "large" : p === "large" ? "x-large" : "normal")}
+                onClick={() => {
+                  const next = appFontSize === "normal" ? "large" : appFontSize === "large" ? "x-large" : "normal";
+                  handleCycleFontSize();
+                  if (examCandidate) {
+                    setExamCandidate((c) => c && { ...c, accommodations: { ...c.accommodations, fontSize: next } });
+                  }
+                }}
                 className="px-2 py-1 rounded-lg text-xs font-bold text-[#3d5b59] dark:text-[#a5cfcc] hover:bg-white dark:hover:bg-[#1a2b29] transition-colors cursor-pointer flex items-center gap-1"
                 title="Cycle interface font size (Normal / Large / Extra-Large)"
+                aria-label={`Text size ${appFontSize}. Click to cycle size.`}
               >
                 <Type className="w-3.5 h-3.5 text-[#e07a5f]" />
                 <span>{appFontSize === "normal" ? "A" : appFontSize === "large" ? "A+" : "A++"}</span>
@@ -1809,13 +1962,20 @@ export default function App() {
               {/* Dyslexia Font Toggle */}
               <button
                 type="button"
-                onClick={() => setDyslexiaFontEnabled((p) => !p)}
+                onClick={() => {
+                  const next = !dyslexiaFontEnabled;
+                  handleToggleDyslexia(next);
+                  if (examCandidate) {
+                    setExamCandidate((c) => c && { ...c, accommodations: { ...c.accommodations, dyslexiaFont: next } });
+                  }
+                }}
                 className={`px-2 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 ${
                   dyslexiaFontEnabled
                     ? "bg-[#3d5b59] text-white shadow-2xs"
                     : "text-[#3d5b59] dark:text-[#a5cfcc] hover:bg-white dark:hover:bg-[#1a2b29]"
                 }`}
                 title="Toggle Dyslexia-Friendly High-Legibility Font"
+                aria-pressed={dyslexiaFontEnabled}
               >
                 <BookOpen className="w-3.5 h-3.5 text-[#e07a5f]" />
                 <span className="hidden md:inline">Dyslexia</span>
@@ -1824,13 +1984,20 @@ export default function App() {
               {/* High Contrast Toggle */}
               <button
                 type="button"
-                onClick={() => setHighContrastEnabled((p) => !p)}
+                onClick={() => {
+                  const next = !highContrastEnabled;
+                  handleToggleHighContrast(next);
+                  if (examCandidate) {
+                    setExamCandidate((c) => c && { ...c, accommodations: { ...c.accommodations, highContrast: next } });
+                  }
+                }}
                 className={`p-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   highContrastEnabled
                     ? "bg-amber-400 text-black shadow-2xs font-black"
                     : "text-[#3d5b59] dark:text-[#a5cfcc] hover:bg-white dark:hover:bg-[#1a2b29]"
                 }`}
-                title="Toggle High-Contrast Mode"
+                title={highContrastEnabled ? "High-Contrast Mode ON" : "Toggle High-Contrast Mode"}
+                aria-pressed={highContrastEnabled}
               >
                 <Eye className="w-3.5 h-3.5" />
               </button>
@@ -1838,13 +2005,20 @@ export default function App() {
               {/* Audio Cues Toggle */}
               <button
                 type="button"
-                onClick={() => setAudioCuesEnabled((p) => !p)}
+                onClick={() => {
+                  const next = !audioCuesEnabled;
+                  handleToggleAudioCues(next);
+                  if (examCandidate) {
+                    setExamCandidate((c) => c && { ...c, accommodations: { ...c.accommodations, soundEffects: next } });
+                  }
+                }}
                 className={`p-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   audioCuesEnabled
                     ? "text-[#e07a5f] hover:bg-white dark:hover:bg-[#1a2b29]"
                     : "text-stone-400 hover:bg-white dark:hover:bg-[#1a2b29]"
                 }`}
                 title={audioCuesEnabled ? "Audio Cues ON (Auditory sensory feedback for visually impaired)" : "Audio Cues OFF"}
+                aria-pressed={audioCuesEnabled}
               >
                 {audioCuesEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
               </button>
@@ -2195,54 +2369,34 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Candidate & Witness Credentials */}
-                  <div className="pt-2 border-t border-[#d8e2e1] dark:border-[#2d4341] space-y-3">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor="setup-student-name" className="text-xs font-bold text-[#192726] dark:text-stone-300">
-                          Student Candidate Name
-                        </label>
-                        <span className="text-[10px] text-[#e07a5f] font-bold">* Required</span>
-                      </div>
-                      <input
-                        id="setup-student-name"
-                        type="text"
-                        placeholder="E.g., Vishnu M. Nair"
-                        value={studentName}
-                        onChange={(e) => {
-                          setStudentName(e.target.value);
-                          if (warningMessage) setWarningMessage(null);
-                        }}
-                        className={`h-10 w-full bg-[#fbf9f5] dark:bg-[#203331] rounded-xl px-3 text-xs font-semibold text-[#192726] dark:text-stone-100 focus:ring-2 focus:ring-[#3d5b59] ${
-                          setupSubmitted && !studentName.trim()
-                            ? "border-2 border-red-500 bg-red-50/20"
-                            : "border border-[#d8e2e1] dark:border-[#2d4341]"
-                        }`}
-                      />
+                  {/* Live Physical Paper Dimension Preview */}
+                  <div className="pt-2 border-t border-[#d8e2e1] dark:border-[#2d4341] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#192726] dark:text-stone-300">
+                        Live Page Proportion Preview
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-[#3d5b59] dark:text-[#a5cfcc]">
+                        {sheetSpec.dimensionsLabel}
+                      </span>
                     </div>
-
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor="setup-examiner-name" className="text-xs font-bold text-[#192726] dark:text-stone-300">
-                          Authorized Room Invigilator
-                        </label>
-                        <span className="text-[10px] text-[#e07a5f] font-bold">* Required</span>
-                      </div>
-                      <input
-                        id="setup-examiner-name"
-                        type="text"
-                        placeholder="E.g., Prof. K. Raghavan"
-                        value={examinerName}
-                        onChange={(e) => {
-                          setExaminerName(e.target.value);
-                          if (warningMessage) setWarningMessage(null);
+                    <div className="p-4 rounded-2xl bg-[#f4efe6] dark:bg-[#203331] border border-[#d8e2e1] dark:border-[#2d4341] flex flex-col items-center justify-center min-h-[150px]">
+                      <div
+                        className="bg-white dark:bg-[#1a2b29] border-2 border-[#3d5b59] rounded-md shadow-md flex flex-col items-center justify-center p-2 transition-all duration-300"
+                        style={{
+                          aspectRatio: sheetSpec.aspectRatio,
+                          height: sheetOrientation === "Landscape" ? "90px" : "120px",
                         }}
-                        className={`h-10 w-full bg-[#fbf9f5] dark:bg-[#203331] rounded-xl px-3 text-xs font-semibold text-[#192726] dark:text-stone-100 focus:ring-2 focus:ring-[#3d5b59] ${
-                          setupSubmitted && !examinerName.trim()
-                            ? "border-2 border-red-500 bg-red-50/20"
-                            : "border border-[#d8e2e1] dark:border-[#2d4341]"
-                        }`}
-                      />
+                      >
+                        <span className="text-[10px] font-black uppercase text-[#3d5b59] dark:text-[#a5cfcc] text-center leading-tight">
+                          {sheetSpec.shortLabel}
+                        </span>
+                        <span className="text-[9px] font-semibold text-[#5e7775] dark:text-stone-400 text-center">
+                          {sheetSpec.orientation}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[#5e7775] dark:text-stone-400 mt-2 text-center">
+                        Exact {sheetSpec.label} ({sheetSpec.dimensionsLabel}) carries into your exam &amp; PDF export.
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -2282,36 +2436,79 @@ export default function App() {
                     </select>
                   </div>
 
-                  {/* Audio Calibration & Real-time Visualizer */}
+                  {/* Audio Calibration & Real-time Visualizer (Offline Web Audio API + Optional Speech Test) */}
                   <div className="p-3.5 rounded-2xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331] flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className={`w-2.5 h-2.5 rounded-full ${isListening ? "bg-[#e07a5f] animate-ping" : "bg-stone-300 dark:bg-stone-600"}`} />
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full ${
+                            micCalibrating || isListening
+                              ? "bg-emerald-500 animate-pulse"
+                              : micCalibStatus === "denied"
+                              ? "bg-amber-500"
+                              : "bg-stone-300 dark:bg-stone-600"
+                          }`}
+                        />
                         <span className="text-xs font-bold text-[#192726] dark:text-stone-200">
-                          {isListening ? "Microphone Active" : "Mic Calibration Offline"}
+                          {micCalibrating
+                            ? `Calibrating Offline (${micLevel}%)`
+                            : isListening
+                            ? "Speech Test Active"
+                            : micCalibStatus === "ok"
+                            ? "Mic Calibrated Ready"
+                            : micCalibStatus === "denied"
+                            ? "Mic Access Blocked"
+                            : "Offline Mic Calibration Ready"}
                         </span>
                       </div>
-                      <AudioVisualizer isListening={isListening} width={100} height={28} />
+                      <AudioVisualizer isListening={micCalibrating || isListening} width={92} height={26} />
                     </div>
 
-                    {/* Test Microphone Button */}
-                    <button
-                      type="button"
-                      onClick={toggleListening}
-                      className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs ${
-                        isListening
-                          ? "bg-[#e07a5f] hover:bg-[#cc674e] text-white ring-2 ring-[#e07a5f]/40 animate-pulse"
-                          : "bg-[#3d5b59] hover:bg-[#273b3a] text-white"
-                      }`}
-                    >
-                      {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-[#f4978e]" />}
-                      <span>{isListening ? "Stop Test Microphone" : "Test Mic Latency & Accuracy"}</span>
-                    </button>
+                    {/* Offline volume bar */}
+                    <div className="w-full h-2 rounded-full bg-stone-200 dark:bg-stone-700 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-100 rounded-full"
+                        style={{ width: `${micLevel}%` }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={toggleMicCalibration}
+                        className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                          micCalibrating
+                            ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                            : "bg-[#3d5b59] hover:bg-[#273b3a] text-white"
+                        }`}
+                      >
+                        {micCalibrating ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-[#f4978e]" />}
+                        <span>{micCalibrating ? "Stop Calibration" : "Calibrate Mic (Offline)"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleListening}
+                        className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all border ${
+                          isListening
+                            ? "bg-[#e07a5f] hover:bg-[#cc674e] text-white border-[#e07a5f]"
+                            : "bg-white dark:bg-[#1a2b29] hover:bg-[#e8f1f0] text-[#3d5b59] dark:text-[#a5cfcc] border-[#d8e2e1] dark:border-[#2d4341]"
+                        }`}
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>{isListening ? "Stop Speech Test" : "Test Speech"}</span>
+                      </button>
+                    </div>
 
                     {/* Live speech test readout */}
                     <div className="p-2.5 rounded-xl bg-white dark:bg-[#1a2b29] border border-[#d8e2e1] dark:border-[#2d4341] min-h-[55px] flex flex-col justify-center">
                       <p className="text-[11px] text-[#5e7775] dark:text-stone-400">
-                        {isListening ? (
+                        {micCalibrating ? (
+                          <span>
+                            Speak normally to check input gain. Level:{" "}
+                            <strong className="text-[#192726] dark:text-white">{micLevel}%</strong>
+                          </span>
+                        ) : isListening ? (
                           interimTranscript || transcript ? (
                             <span className="text-[#192726] dark:text-white font-semibold">
                               "{interimTranscript || transcript}"
@@ -2319,8 +2516,12 @@ export default function App() {
                           ) : (
                             <span className="italic">Speak any test phrase: e.g. "x squared plus 5", "scratch that"...</span>
                           )
+                        ) : micCalibStatus === "denied" ? (
+                          <span className="text-amber-700 dark:text-amber-300">
+                            Allow microphone permission in your browser to measure live audio levels.
+                          </span>
                         ) : (
-                          <span className="italic">Click above to verify microphone permissions and response latency.</span>
+                          <span className="italic">Use offline calibration to verify microphone input locally with zero internet required.</span>
                         )}
                       </p>
                     </div>
@@ -2394,7 +2595,7 @@ export default function App() {
 
                   {/* Accommodations checklist cards */}
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331]">
+                    <label className="flex items-center justify-between p-2.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331] cursor-pointer hover:border-[#3d5b59]/50 transition-colors">
                       <div className="flex items-center gap-2">
                         <BookOpen className="w-4 h-4 text-[#e07a5f]" />
                         <span className="text-xs font-bold text-[#192726] dark:text-stone-200">Dyslexia-Friendly Font</span>
@@ -2402,25 +2603,25 @@ export default function App() {
                       <input
                         type="checkbox"
                         checked={dyslexiaFontEnabled}
-                        onChange={(e) => setDyslexiaFontEnabled(e.target.checked)}
+                        onChange={(e) => handleToggleDyslexia(e.target.checked)}
                         className="w-4 h-4 accent-[#3d5b59] cursor-pointer"
                       />
-                    </div>
+                    </label>
 
-                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331]">
+                    <label className="flex items-center justify-between p-2.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331] cursor-pointer hover:border-[#3d5b59]/50 transition-colors">
                       <div className="flex items-center gap-2">
                         <Eye className="w-4 h-4 text-[#3d5b59] dark:text-[#a5cfcc]" />
-                        <span className="text-xs font-bold text-[#192726] dark:text-stone-200">High-Contrast Contrast Mode</span>
+                        <span className="text-xs font-bold text-[#192726] dark:text-stone-200">High-Contrast Mode</span>
                       </div>
                       <input
                         type="checkbox"
                         checked={highContrastEnabled}
-                        onChange={(e) => setHighContrastEnabled(e.target.checked)}
+                        onChange={(e) => handleToggleHighContrast(e.target.checked)}
                         className="w-4 h-4 accent-[#3d5b59] cursor-pointer"
                       />
-                    </div>
+                    </label>
 
-                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331]">
+                    <label className="flex items-center justify-between p-2.5 rounded-xl border border-[#d8e2e1] dark:border-[#2d4341] bg-[#fbf9f5] dark:bg-[#203331] cursor-pointer hover:border-[#3d5b59]/50 transition-colors">
                       <div className="flex items-center gap-2">
                         <Bell className="w-4 h-4 text-[#e07a5f]" />
                         <div>
@@ -2431,23 +2632,14 @@ export default function App() {
                       <input
                         type="checkbox"
                         checked={audioCuesEnabled}
-                        onChange={(e) => setAudioCuesEnabled(e.target.checked)}
+                        onChange={(e) => handleToggleAudioCues(e.target.checked)}
                         className="w-4 h-4 accent-[#3d5b59] cursor-pointer"
                       />
-                    </div>
+                    </label>
                   </div>
 
-                  {/* Missing fields alert if user clicks without names */}
-                  {(!studentName.trim() || !examinerName.trim()) && setupSubmitted && (
-                    <div className="p-3 rounded-xl bg-[#fbeee9] border border-[#e07a5f]/40 flex items-center gap-2 text-xs text-[#e07a5f] font-semibold">
-                      <TriangleAlert className="w-4 h-4 shrink-0" />
-                      <span>Please provide candidate and witness names below.</span>
-                    </div>
-                  )}
-
-                  {/* Mode Launchers */}
+                  {/* Primary Mode Launcher */}
                   <div className="space-y-3 pt-2">
-                    {/* Primary CTA: Launch Hands-Free Exam */}
                     <button
                       type="button"
                       onClick={() => navigateTo("EXAM_LOGIN")}
@@ -2457,27 +2649,7 @@ export default function App() {
                         <ShieldCheck className="w-5 h-5 shrink-0" />
                         <div>
                           <div className="font-black">Hands-Free Exam Mode</div>
-                          <div className="text-[10px] opacity-90 normal-case font-normal">Official timed exam with tamper-evident receipt</div>
-                        </div>
-                      </div>
-                      <ArrowRight className="w-4 h-4 shrink-0" />
-                    </button>
-
-                    {/* Secondary CTA: Open Scribe Workspace */}
-                    <button
-                      type="button"
-                      onClick={handleStartProject}
-                      className={`w-full py-3.5 px-4 rounded-2xl font-extrabold text-xs uppercase tracking-wider cursor-pointer transition-all flex items-center justify-between border ${
-                        studentName.trim() && examinerName.trim()
-                          ? "bg-[#3d5b59] hover:bg-[#273b3a] text-white border-[#3d5b59] shadow-sm active:scale-95"
-                          : "bg-[#e8f1f0] text-[#3d5b59] border-[#3d5b59]/30"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 text-left">
-                        <FileText className="w-5 h-5 shrink-0" />
-                        <div>
-                          <div className="font-black">Scribe Document Workspace</div>
-                          <div className="text-[10px] opacity-80 normal-case font-normal">Multi-page layout with KaTeX & SVG diagramming</div>
+                          <div className="text-[10px] opacity-90 normal-case font-normal">Enter candidate details &amp; launch official timed exam</div>
                         </div>
                       </div>
                       <ArrowRight className="w-4 h-4 shrink-0" />
@@ -3151,20 +3323,16 @@ export default function App() {
                     {/* The exact representation of the physical sheet */}
                     <div
                       id="pdf-render-target"
-                      className={`relative p-8 md:p-11 flex flex-col justify-between font-sans transition-all duration-300 select-text ${
-                        sheetOrientation === "Landscape"
-                          ? "w-full max-w-[840px] aspect-[1.414/1]"
-                          : "w-full max-w-[620px] aspect-[1/1.414]"
-                      }`}
+                      className="relative w-full p-8 md:p-11 flex flex-col justify-between font-sans transition-all duration-300 select-text"
                       style={{
+                        maxWidth: `${sheetSpec.previewMaxWidthPx}px`,
+                        aspectRatio: sheetSpec.aspectRatio,
                         backgroundColor: "#ffffff",
                         border: "1px solid #D6D3D1",
                         boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
                         color: "#44403c",
                         fontSize: `${previewFontSize}px`,
                         lineHeight: "1.6",
-                        minHeight:
-                          sheetOrientation === "Portrait" ? "780px" : "550px",
                       }}
                     >
                       {/* Top teal accent binder bar */}
@@ -3548,17 +3716,14 @@ export default function App() {
                         return (
                           <div
                             key={`pdf-multi-page-${pg.id || idx}-${idx}`}
-                            className={`p-8 md:p-11 flex flex-col justify-between font-sans ${
-                              sheetOrientation === "Landscape"
-                                ? "w-[840px] aspect-[1.414/1]"
-                                : "w-[620px] aspect-[1/1.414]"
-                            }`}
+                            className="p-8 md:p-11 flex flex-col justify-between font-sans"
                             style={{
+                              width: `${sheetSpec.previewMaxWidthPx}px`,
+                              aspectRatio: sheetSpec.aspectRatio,
                               backgroundColor: "#ffffff",
                               color: "#44403c",
                               fontSize: `${previewFontSize}px`,
                               lineHeight: "1.6",
-                              minHeight: sheetOrientation === "Portrait" ? "780px" : "550px",
                               pageBreakBefore: idx > 0 ? "always" : "auto",
                               breakBefore: idx > 0 ? "page" : "auto",
                             }}
@@ -3832,6 +3997,21 @@ export default function App() {
                 onLoginSuccess={handleCandidateLogin}
                 onSwitchToScribe={() => navigateTo("SETUP_VIEW")}
                 onBackToPreviousPage={navigateBack}
+                initialStudentName={studentName}
+                initialExaminerName={examinerName}
+                sheetSize={sheetSize}
+                sheetOrientation={sheetOrientation}
+                highContrast={highContrastEnabled}
+                onHighContrastChange={handleToggleHighContrast}
+                dyslexiaFont={dyslexiaFontEnabled}
+                onDyslexiaFontChange={handleToggleDyslexia}
+                fontSize={appFontSize}
+                onFontSizeChange={(val) => {
+                  setAppFontSize(val);
+                  soundFeedback.play("command_success");
+                }}
+                audioCuesEnabled={audioCuesEnabled}
+                onAudioCuesChange={handleToggleAudioCues}
               />
             </motion.div>
           )}
@@ -3849,6 +4029,9 @@ export default function App() {
                 paper={examPaper}
                 onBeginExam={handleBeginExam}
                 onBackToLogin={navigateBack}
+                selectedDialect={selectedDialect}
+                sheetSize={sheetSize}
+                sheetOrientation={sheetOrientation}
               />
             </motion.div>
           )}
@@ -3872,12 +4055,19 @@ export default function App() {
                 micOn={examMicOn}
                 onMicChange={setExamMicOn}
                 onPendingSpeech={setExamPendingSpeech}
-                onAccommodationsChange={(changes) =>
-                  setExamCandidate((c) => c && { ...c, accommodations: { ...c.accommodations, ...changes } })
-                }
+                onAccommodationsChange={(changes) => {
+                  setExamCandidate((c) => c && { ...c, accommodations: { ...c.accommodations, ...changes } });
+                  if (typeof changes.highContrast === "boolean") setHighContrastEnabled(changes.highContrast);
+                  if (typeof changes.dyslexiaFont === "boolean") setDyslexiaFontEnabled(changes.dyslexiaFont);
+                  if (changes.fontSize) setAppFontSize(changes.fontSize);
+                  if (typeof changes.soundEffects === "boolean") setAudioCuesEnabled(changes.soundEffects);
+                }}
                 auditLog={examAuditLog}
                 onAddAuditLog={(entry) => setExamAuditLog((prev) => [...prev, entry])}
                 onGoToReview={handleGoToExamReview}
+                selectedDialect={selectedDialect}
+                sheetSize={sheetSize}
+                sheetOrientation={sheetOrientation}
               />
             </motion.div>
           )}
@@ -3919,6 +4109,8 @@ export default function App() {
                 auditLog={examAuditLog}
                 examPaper={examPaper}
                 examinerName={examinerName}
+                sheetSize={sheetSize}
+                sheetOrientation={sheetOrientation}
                 onStartNewExam={handleStartNewExam}
                 onBackToPreviousPage={navigateBack}
                 onViewSavedDocuments={() => navigateTo("DOCUMENTS_VIEW")}
@@ -3929,7 +4121,7 @@ export default function App() {
       </main>
 
       {/* FOOTER ACCESSIBILITY */}
-      <footer className="w-full border-t border-[#E7E5E4] dark:border-[#374151] bg-white dark:bg-[#1f2937] py-5 px-6 md:px-10 transition-colors duration-300">
+      <footer className="w-full border-t border-[#E7E5E4] dark:border-[#374151] bg-white dark:bg-[#1f2937] py-5 pb-20 px-6 md:px-10 transition-colors duration-300">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center text-[#A8A29E] dark:text-stone-500 text-xs font-semibold uppercase tracking-wider gap-4">
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
@@ -3941,7 +4133,16 @@ export default function App() {
               <span>Real-Time Layout Engine Configured</span>
             </div>
           </div>
-          <span>ACCESSIBILITY REGISTRATION ID: 2026-VS-IND</span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setShowIntro(true)}
+              className="text-xs font-bold uppercase tracking-wider text-[#3d5b59] dark:text-[#a5cfcc] hover:text-[#e07a5f] cursor-pointer transition-colors"
+            >
+              Replay Intro
+            </button>
+            <span>ACCESSIBILITY REGISTRATION ID: 2026-VS-IND</span>
+          </div>
         </div>
       </footer>
 
@@ -4088,6 +4289,26 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Persistent Global Page & Voice Navigation Bar */}
+      <GlobalVoiceNavBar
+        screen={screen}
+        canGoBack={screenHistory.length > 0 || screen !== "SETUP_VIEW"}
+        highContrast={highContrastEnabled}
+        micActive={isListening || examMicOn || micCalibrating}
+        onNavigateHome={() => navigateTo("SETUP_VIEW")}
+        onNavigateBack={navigateBack}
+        onOpenExam={() => navigateTo("EXAM_LOGIN")}
+        onOpenDocuments={() => navigateTo("DOCUMENTS_VIEW")}
+        onOpenShortcuts={() => setShowShortcutsModal(true)}
+        onVoiceHintClick={(phrase) => {
+          if (phrase === "begin exam" && screen === "EXAM_INSTRUCTIONS") {
+            handleBeginExam();
+          }
+        }}
+      />
+      {showIntro && (
+        <IntroSplash onComplete={() => setShowIntro(false)} />
+      )}
     </div>
   );
 }

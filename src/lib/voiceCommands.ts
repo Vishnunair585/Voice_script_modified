@@ -2,14 +2,18 @@
 import { isLikelyMathExpression } from "./mathVoice";
 import { isLikelyDiagramCommand } from "./diagramVoice";
 
+export type RightPanelTab = "math" | "signs" | "science" | "diagrams";
+
 export type VoiceCommandAction =
   | { type: "NAVIGATE_NEXT" }
   | { type: "NAVIGATE_PREV" }
   | { type: "NAVIGATE_TO"; questionNumber: number }
+  | { type: "SWITCH_RIGHT_TAB"; tab: RightPanelTab }
   | { type: "TOGGLE_FLAG" }
   | { type: "TOGGLE_CHEATSHEET" }
   | { type: "TOGGLE_DIAGRAM"; show: boolean }
   | { type: "READ_QUESTION" }
+  | { type: "STOP_READING" }
   | { type: "READ_ANSWER" }
   | { type: "CHECK_TIME" }
   | { type: "GO_TO_REVIEW" }
@@ -82,24 +86,140 @@ function parseSpokenNumber(str: string): number | null {
 }
 
 /**
- * Parse an utterance to determine if it is a command or dictation text.
- * High-accuracy intent recognition with phonetic and conversational tolerance.
+ * Strip hesitation / filler words and polite conversational scaffolding
+ * so spoken commands are detected reliably even when a candidate hesitates.
  */
-export function parseVoiceCommand(spokenText: string): CommandParseResult {
-  const trimmed = spokenText.trim();
-  
-  // Normalize: lower-case, strip punctuation and common polite conversational prefixes/suffixes
-  let cleaned = trimmed
+export function stripFillerWords(text: string): string {
+  if (!text) return "";
+  let s = text
     .toLowerCase()
     .replace(/[.,/#!$%^&*;:{}=\-_`~()?"']/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-  // Strip polite conversational prefixes like "please", "can you", "could you", "would you", "hey", "just"
-  cleaned = cleaned
-    .replace(/^(?:please|can you|could you|would you|hey|now|just|okay|ok|voice script)\s+/i, "")
-    .replace(/\s+(?:please|thank you|thanks)$/i, "")
+  // Remove multi-word fillers first
+  s = s.replace(
+    /\b(?:you know|i mean|sort of|kind of|let me see|let's see|excuse me|could you please|can you please|would you please|can you|could you|would you|voice script)\b/gi,
+    " "
+  );
+
+  // Remove single-word hesitation / filler sounds anywhere in the command
+  s = s.replace(
+    /\b(?:um+|uh+|uhm+|er+|err+|ah+|ahh+|hm+|hmm+|eh+|like|well|so|actually|basically|literally|please|hey|now|just|okay|ok|alright|right|yeah|yes|thank you|thanks)\b/gi,
+    " "
+  );
+
+  return s.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Convert LaTeX markup to clear spoken English for TTS question reading.
+ */
+export function latexToSpokenEnglish(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\$\$/g, " ")
+    .replace(/\$/g, " ")
+    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "$1 over $2")
+    .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, "$1 root of $2")
+    .replace(/\\sqrt\{([^}]+)\}/g, "square root of $1")
+    .replace(/\\int_\{([^}]+)\}\^\{([^}]+)\}/g, "integral from $1 to $2 of ")
+    .replace(/\\int/g, "integral of ")
+    .replace(/\\ln\b/g, "natural log of ")
+    .replace(/\\log\b/g, "log of ")
+    .replace(/\\sin\b/g, "sine ")
+    .replace(/\\cos\b/g, "cosine ")
+    .replace(/\\tan\b/g, "tangent ")
+    .replace(/\\to\b|\\longrightarrow\b/g, " yields ")
+    .replace(/\\cdot\b|\\times\b/g, " times ")
+    .replace(/\\pm\b/g, " plus or minus ")
+    .replace(/\\neq\b/g, " not equal to ")
+    .replace(/\\leq\b/g, " less than or equal to ")
+    .replace(/\\geq\b/g, " greater than or equal to ")
+    .replace(/\\text\{([^}]+)\}/g, "$1")
+    .replace(/\^2\b/g, " squared")
+    .replace(/\^3\b/g, " cubed")
+    .replace(/\^\{([^}]+)\}/g, " to the power $1")
+    .replace(/\^([a-zA-Z0-9])/g, " to the power $1")
+    .replace(/_\{([^}]+)\}/g, " $1")
+    .replace(/_([a-zA-Z0-9])/g, " $1")
+    .replace(/\\[,;!]/g, " ")
+    .replace(/[{}]/g, "")
+    .replace(/\\/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Fast check for interrupting TTS even while speech synthesis is talking. */
+export function isStopReadingCommand(spokenText: string): boolean {
+  const cleaned = stripFillerWords(spokenText);
+  return /^(?:stop(?:\s+(?:reading|audio|speaking|talking|it|now|speech|tts|voice|prompt|question))?|quiet|be\s+quiet|silence|hush|mute|pause(?:\s+reading)?|cancel(?:\s+reading)?|shut\s+up)$/i.test(
+    cleaned
+  );
+}
+
+/**
+ * Parse an utterance to determine if it is a command or dictation text.
+ * Strips filler words and conversational scaffolding so commands always match cleanly.
+ */
+export function parseVoiceCommand(spokenText: string): CommandParseResult {
+  const trimmed = spokenText.trim();
+  const cleaned = stripFillerWords(trimmed);
+
+  // 0. STOP Reading / Mute Audio (highest priority)
+  if (isStopReadingCommand(trimmed)) {
+    return {
+      isCommand: true,
+      action: { type: "STOP_READING" },
+      feedbackMessage: "Stopped reading",
+    };
+  }
+
+  // 0b. Right Operations Panel Tab Switching (Maths / Signs / Science / Diagrams)
+  if (
+    /^(?:go\s+to\s+|switch\s+to\s+|open\s+|show\s+|view\s+|select\s+|focus\s+|navigate\s+to\s+)?(?:the\s+)?(?:math|maths|mathematics)(?:\s+(?:commands?|tab|panel|section|formulas?|operations?|sheet|side))?$/i.test(
+      cleaned
+    )
+  ) {
+    return {
+      isCommand: true,
+      action: { type: "SWITCH_RIGHT_TAB", tab: "math" },
+      feedbackMessage: "Switched to Maths commands",
+    };
+  }
+  if (
+    /^(?:go\s+to\s+|switch\s+to\s+|open\s+|show\s+|view\s+|select\s+|focus\s+|navigate\s+to\s+)?(?:the\s+)?(?:signs?|symbols?|greek|operators?)(?:\s+(?:commands?|tab|panel|section|formulas?|operations?|sheet|side))?$/i.test(
+      cleaned
+    )
+  ) {
+    return {
+      isCommand: true,
+      action: { type: "SWITCH_RIGHT_TAB", tab: "signs" },
+      feedbackMessage: "Switched to Signs & Symbols",
+    };
+  }
+  if (
+    /^(?:go\s+to\s+|switch\s+to\s+|open\s+|show\s+|view\s+|select\s+|focus\s+|navigate\s+to\s+)?(?:the\s+)?(?:science|chemistry|physics|chemical)(?:\s+(?:commands?|tab|panel|section|formulas?|equations?|operations?|sheet|side))?$/i.test(
+      cleaned
+    )
+  ) {
+    return {
+      isCommand: true,
+      action: { type: "SWITCH_RIGHT_TAB", tab: "science" },
+      feedbackMessage: "Switched to Science commands",
+    };
+  }
+  if (
+    /^(?:go\s+to\s+|switch\s+to\s+|open\s+|show\s+|view\s+|select\s+|focus\s+|navigate\s+to\s+)?(?:the\s+)?(?:diagrams?|shapes?|drawing)(?:\s+(?:commands?|tab|panel|section|operations?|sheet|side))?$/i.test(
+      cleaned
+    )
+  ) {
+    return {
+      isCommand: true,
+      action: { type: "SWITCH_RIGHT_TAB", tab: "diagrams" },
+      feedbackMessage: "Switched to Diagram commands",
+    };
+  }
 
   // 1. Navigation Commands: Next Page / Question
   if (
@@ -108,16 +228,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     ) ||
     /^(?:forward(?:\s+(?:page|question))?|advance\s+page|next\s+page|next\s+question|move\s+next|go\s+next|next\s+one|next|move\s+ahead|turn\s+page)$/i.test(
       cleaned
-    ) ||
-    cleaned === "move to next page" ||
-    cleaned === "move to next question" ||
-    cleaned === "go to next page" ||
-    cleaned === "go to next question" ||
-    cleaned === "next page" ||
-    cleaned === "next question" ||
-    cleaned === "next" ||
-    cleaned === "next one" ||
-    cleaned === "move ahead"
+    )
   ) {
     return {
       isCommand: true,
@@ -133,17 +244,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     ) ||
     /^(?:page\s+back|back\s+page|previous\s+page|previous\s+question|prior\s+page|prior\s+question|go\s+back|move\s+back|previous\s+one|previous|back)$/i.test(
       cleaned
-    ) ||
-    cleaned === "move to previous page" ||
-    cleaned === "move to previous question" ||
-    cleaned === "go to previous page" ||
-    cleaned === "go to previous question" ||
-    cleaned === "previous page" ||
-    cleaned === "previous question" ||
-    cleaned === "go back" ||
-    cleaned === "previous" ||
-    cleaned === "back" ||
-    cleaned === "previous one"
+    )
   ) {
     return {
       isCommand: true,
@@ -152,7 +253,9 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     };
   }
 
-  const goToMatch = cleaned.match(/^(?:go to|jump to|open|show|question number|question)\s+([a-z0-9]+)$/i);
+  const goToMatch = cleaned.match(
+    /^(?:go to|jump to|open|show|move to|question number|question|page number|page)\s+([a-z0-9]+)$/i
+  );
   if (goToMatch) {
     const num = parseSpokenNumber(goToMatch[1]);
     if (num !== null && num > 0) {
@@ -164,49 +267,26 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     }
   }
 
-  // 2. TTS & Question Prompt Reading: "repeat this question again", "repeat question", "read question"
+  // 2. TTS & Question Prompt Reading
   if (
     /^(?:repeat|read|say|listen(?:\s+to)?|speak)\s+(?:this\s+|the\s+|current\s+)?(?:question|prompt|item)(?:\s+(?:again|aloud|out\s+loud|once\s+more|to\s+me))?$/i.test(
       cleaned
     ) ||
-    /^(?:repeat\s+this\s+question\s+again|repeat\s+question\s+again|repeat\s+the\s+question\s+again|repeat\s+this\s+question|repeat\s+question|repeat\s+the\s+question|repeat\s+again|repeat\s+that\s+again|repeat\s+that|repeat\s+it\s+again|repeat\s+it|repeat|read\s+this\s+question\s+again|read\s+question\s+again|read\s+the\s+question\s+again|read\s+this\s+question|read\s+question|read\s+the\s+question|read\s+prompt\s+again|read\s+prompt|listen\s+to\s+question|listen\s+question|say\s+question\s+again|say\s+the\s+question|say\s+again|speak\s+question|what\s+is\s+the\s+question|what\s+is\s+this\s+question)$/i.test(
+    /^(?:repeat(?:\s+(?:this|the|that|it))?(?:\s+question)?(?:\s+again)?|read\s+(?:prompt|question|this|it)|say\s+again|what\s+is\s+(?:the|this)\s+question)$/i.test(
       cleaned
-    ) ||
-    cleaned === "repeat this question again" ||
-    cleaned === "repeat question again" ||
-    cleaned === "repeat the question again" ||
-    cleaned === "repeat this question" ||
-    cleaned === "repeat question" ||
-    cleaned === "repeat the question" ||
-    cleaned === "repeat" ||
-    cleaned === "repeat again" ||
-    cleaned === "repeat that again" ||
-    cleaned === "repeat that" ||
-    cleaned === "repeat it" ||
-    cleaned === "say again" ||
-    cleaned === "read this question again" ||
-    cleaned === "read question again" ||
-    cleaned === "read the question again" ||
-    cleaned === "read this question" ||
-    cleaned === "read question" ||
-    cleaned === "read prompt again" ||
-    cleaned === "read prompt"
+    )
   ) {
     return {
       isCommand: true,
       action: { type: "READ_QUESTION" },
-      feedbackMessage: "Repeating question prompt",
+      feedbackMessage: "Reading question prompt",
     };
   }
 
   if (
     /^(?:read|listen(?:\s+to)?|repeat|read\s+back)\s+(?:my\s+|the\s+)?answer(?:\s+again|\s+aloud)?$/i.test(
       cleaned
-    ) ||
-    cleaned === "read answer" ||
-    cleaned === "read my answer" ||
-    cleaned === "listen to my answer" ||
-    cleaned === "read back my answer"
+    )
   ) {
     return {
       isCommand: true,
@@ -217,7 +297,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
 
   // 3. Flagging & Review
   if (
-    /^(?:flag\s+question|unflag\s+question|flag\s+this|toggle\s+flag|mark\s+for\s+review|mark\s+question|flag)$/i.test(
+    /^(?:flag\s+(?:this\s+|the\s+)?question|unflag\s+(?:this\s+|the\s+)?question|unflag|flag\s+this|flag\s+it|toggle\s+flag|mark\s+for\s+review|mark\s+question|remove\s+flag|flag)$/i.test(
       cleaned
     )
   ) {
@@ -229,7 +309,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
   }
 
   if (
-    /^(?:go\s+to\s+review|review\s+answers|review\s+exam|open\s+review|finish\s+and\s+review|proceed\s+to\s+review)$/i.test(
+    /^(?:go\s+to\s+review|review\s+answers|review\s+exam|open\s+review|finish\s+and\s+review|proceed\s+to\s+review|review)$/i.test(
       cleaned
     )
   ) {
@@ -241,7 +321,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
   }
 
   if (
-    /^(?:submit\s+exam|confirm\s+submission|finalize\s+exam|hand\s+in\s+exam)$/i.test(
+    /^(?:submit\s+exam|confirm\s+submission|finalize\s+exam|hand\s+in\s+exam|finish\s+exam)$/i.test(
       cleaned
     )
   ) {
@@ -265,7 +345,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
   }
 
   if (
-    /^(?:time\s+remaining|how\s+much\s+time\s+left|check\s+time|time\s+left|what\s+is\s+the\s+time|remaining\s+time)$/i.test(
+    /^(?:time\s+remaining|how\s+much\s+time\s+(?:is\s+)?left|check\s+time|time\s+left|what\s+is\s+the\s+time|remaining\s+time|time)$/i.test(
       cleaned
     )
   ) {
@@ -278,7 +358,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
 
   // 4. Multiple Choice Option Selection
   const optionMatch = cleaned.match(
-    /^(?:select|choose|pick|option|answer\s+is|mark)\s+([a-d]|alpha|bravo|charlie|delta)$/i
+    /^(?:select|choose|pick|option|answer\s+is|mark)\s+(?:option\s+)?([a-d]|alpha|bravo|charlie|delta)$/i
   );
   if (optionMatch) {
     let key = optionMatch[1].toUpperCase();
@@ -319,7 +399,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
   }
 
   if (
-    /^(?:clear\s+answer|delete\s+all|erase\s+answer|reset\s+answer|clear\s+text|erase\s+all)$/i.test(
+    /^(?:clear\s+answer|delete\s+all|erase\s+answer|reset\s+answer|clear\s+text|erase\s+all|clear\s+all)$/i.test(
       cleaned
     )
   ) {
@@ -360,7 +440,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
   }
 
   // 6. Essay & Long-Answer Structuring
-  const headingMatch = trimmed.match(/^(?:insert heading|add heading|heading)\s+(.+)$/i);
+  const headingMatch = trimmed.match(/^(?:(?:um|uh|er|ah|please)\s+)*(?:insert heading|add heading|heading)\s+(.+)$/i);
   if (headingMatch) {
     return {
       isCommand: true,
@@ -369,7 +449,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     };
   }
 
-  const bulletMatch = trimmed.match(/^(?:add bullet point|bullet point|insert bullet|add bullet|bullet)\s+(.+)$/i);
+  const bulletMatch = trimmed.match(/^(?:(?:um|uh|er|ah|please)\s+)*(?:add bullet point|bullet point|insert bullet|add bullet|bullet)\s+(.+)$/i);
   if (bulletMatch) {
     return {
       isCommand: true,
@@ -378,7 +458,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     };
   }
 
-  const numberedMatch = trimmed.match(/^(?:add numbered point|numbered point|step)\s+(.+)$/i);
+  const numberedMatch = trimmed.match(/^(?:(?:um|uh|er|ah|please)\s+)*(?:add numbered point|numbered point|step)\s+(.+)$/i);
   if (numberedMatch) {
     return {
       isCommand: true,
@@ -405,7 +485,9 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
 
   // 7. Diagram Canvas Open / Close / Toggle commands
   if (
-    /^(?:show\s+diagram|open\s+diagram|view\s+diagram|open\s+canvas|show\s+canvas|toggle\s+diagram|canvas\s+mode|diagram\s+mode)$/i.test(cleaned)
+    /^(?:show\s+diagram|open\s+diagram|view\s+diagram|open\s+canvas|show\s+canvas|toggle\s+diagram|canvas\s+mode|diagram\s+mode)$/i.test(
+      cleaned
+    )
   ) {
     return {
       isCommand: true,
@@ -424,7 +506,6 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
   }
 
   // 8. Math & Diagram Mode triggers
-  // A. Explicit or implicit Diagram commands
   if (isLikelyDiagramCommand(trimmed) || isLikelyDiagramCommand(cleaned)) {
     return {
       isCommand: true,
@@ -432,17 +513,15 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
       feedbackMessage: `Executing diagram command: "${trimmed}"`,
     };
   }
-  const diagramMatch = trimmed.match(/^(?:draw|diagram|sketch|shape|plot)\s+(.+)$/i);
+  const diagramMatch = trimmed.match(/^(?:(?:um|uh|er|ah|please)\s+)*(?:draw|diagram|sketch|shape|plot)\s+(.+)$/i);
   if (diagramMatch) {
     return {
       isCommand: true,
-      action: { type: "DIAGRAM_COMMAND", diagramSpeech: trimmed },
+      action: { type: "DIAGRAM_COMMAND", diagramSpeech: diagramMatch[0] },
       feedbackMessage: `Drawing diagram shape`,
     };
   }
 
-  // B. Math Mode Triggers
-  // Standalone mode trigger without immediate expression
   if (/^(?:math\s+mode|equation\s+mode|formula\s+mode)$/i.test(cleaned)) {
     return {
       isCommand: true,
@@ -451,9 +530,8 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     };
   }
 
-  // Explicit Math expressions with mode prefixes
   const mathMatch = trimmed.match(
-    /^(?:math\s+mode|equation\s+mode|formula\s+mode|insert\s+equation|insert\s+math|insert\s+formula|equation|formula)\s*(?::\s*)?(.+)$/i
+    /^(?:(?:um|uh|er|ah|please)\s+)*(?:math\s+mode|equation\s+mode|formula\s+mode|insert\s+equation|insert\s+math|insert\s+formula|equation|formula)\s*(?::\s*)?(.+)$/i
   );
   if (mathMatch) {
     return {
@@ -463,10 +541,12 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     };
   }
 
-  // Natural spoken math expressions without explicit "math mode" keyword
   if (isLikelyMathExpression(trimmed) || isLikelyMathExpression(cleaned)) {
     const cleanMath = trimmed
-      .replace(/^(?:math\s+mode|equation\s+mode|formula\s+mode|insert\s+equation|insert\s+math|insert\s+formula|equation|formula)\s*(?::\s*)?/i, "")
+      .replace(
+        /^(?:(?:um|uh|er|ah|please)\s+)*(?:math\s+mode|equation\s+mode|formula\s+mode|insert\s+equation|insert\s+math|insert\s+formula|equation|formula)\s*(?::\s*)?/i,
+        ""
+      )
       .trim();
     return {
       isCommand: true,
@@ -475,7 +555,7 @@ export function parseVoiceCommand(spokenText: string): CommandParseResult {
     };
   }
 
-  // Default: Pure dictation
+  // Default: Pure dictation (keep rawText; normalizer removes filler sounds)
   return {
     isCommand: false,
     action: { type: "DICTATION", rawText: trimmed },
@@ -497,7 +577,6 @@ export function applyEditingAction(currentText: string, action: VoiceCommandActi
 
     case "DELETE_LAST_SENTENCE": {
       const trimmed = currentText.trimEnd();
-      // Match sentence endings like . ! ? \n
       const matches = [...trimmed.matchAll(/[.!?\n]+/g)];
       if (matches.length <= 1) return "";
       const lastPunctuation = matches[matches.length - 2];
@@ -526,7 +605,7 @@ export function applyEditingAction(currentText: string, action: VoiceCommandActi
 
     case "INSERT_HEADING": {
       const heading = `\n\n### ${action.headingText}\n`;
-      return (currentText ? currentText.trimEnd() + heading : `### ${action.headingText}\n`);
+      return currentText ? currentText.trimEnd() + heading : `### ${action.headingText}\n`;
     }
 
     case "ADD_BULLET": {

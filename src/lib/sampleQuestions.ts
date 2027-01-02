@@ -22,13 +22,13 @@ export const SAMPLE_EXAM_PAPERS: ExamPaper[] = [
         section: "Section A: Conceptual Foundation",
         type: "mcq",
         prompt:
-          "Which of the following represents the derivative of f(x) = ln(3x^2 + 1) with respect to x?",
+          "Which of the following represents the derivative of $f(x) = \\ln(3x^2 + 1)$ with respect to $x$?",
         marks: 5,
         options: [
-          { key: "A", text: "f'(x) = 6x / (3x^2 + 1)" },
-          { key: "B", text: "f'(x) = 1 / (3x^2 + 1)" },
-          { key: "C", text: "f'(x) = 3x / (3x^2 + 1)" },
-          { key: "D", text: "f'(x) = 6x * ln(3x^2 + 1)" },
+          { key: "A", text: "$f'(x) = \\frac{6x}{3x^2 + 1}$" },
+          { key: "B", text: "$f'(x) = \\frac{1}{3x^2 + 1}$" },
+          { key: "C", text: "$f'(x) = \\frac{3x}{3x^2 + 1}$" },
+          { key: "D", text: "$f'(x) = 6x \\cdot \\ln(3x^2 + 1)$" },
         ],
         hint: "Say 'select option A', 'select option B', etc.",
       },
@@ -38,7 +38,7 @@ export const SAMPLE_EXAM_PAPERS: ExamPaper[] = [
         section: "Section B: Calculus & Derivation",
         type: "math",
         prompt:
-          "Evaluate the definite integral of (3x^2 - 4x + 7) with respect to x from x = 0 to x = 3. Show all intermediary steps using mathematical formulas.",
+          "Evaluate the definite integral of $(3x^2 - 4x + 7)$ with respect to $x$ from $x = 0$ to $x = 3$. Show all intermediary steps using mathematical formulas.",
         marks: 10,
         wordLimit: 150,
         mathTemplate: "\\int_{0}^{3} (3x^2 - 4x + 7) \\, dx",
@@ -91,10 +91,10 @@ export const SAMPLE_EXAM_PAPERS: ExamPaper[] = [
           "What is the average-case and worst-case time complexity of searching in a Balanced Binary Search Tree (such as an AVL or Red-Black tree)?",
         marks: 5,
         options: [
-          { key: "A", text: "Average: O(1), Worst: O(n)" },
-          { key: "B", text: "Average: O(log n), Worst: O(log n)" },
-          { key: "C", text: "Average: O(n), Worst: O(n log n)" },
-          { key: "D", text: "Average: O(log n), Worst: O(n)" },
+          { key: "A", text: "Average: $O(1)$, Worst: $O(n)$" },
+          { key: "B", text: "Average: $O(\\log n)$, Worst: $O(\\log n)$" },
+          { key: "C", text: "Average: $O(n)$, Worst: $O(n \\log n)$" },
+          { key: "D", text: "Average: $O(\\log n)$, Worst: $O(n)$" },
         ],
       },
       {
@@ -158,9 +158,9 @@ export const SAMPLE_EXAM_PAPERS: ExamPaper[] = [
         section: "Section B: Biochemical Reaction",
         type: "math",
         prompt:
-          "Provide the balanced chemical equation for aerobic cellular respiration, showing glucose reacting with oxygen to produce carbon dioxide, water, and ATP energy.",
+          "Provide the balanced chemical equation for aerobic cellular respiration, showing glucose ($\\text{C}_6\\text{H}_{12}\\text{O}_6$) reacting with oxygen ($\\text{O}_2$) to produce carbon dioxide ($\\text{CO}_2$), water ($\\text{H}_2\\text{O}$), and ATP energy.",
         marks: 10,
-        mathTemplate: "C_6H_{12}O_6 + 6O_2 \\to 6CO_2 + 6H_2O + \\text{ATP}",
+        mathTemplate: "\\text{C}_6\\text{H}_{12}\\text{O}_6 + 6\\text{O}_2 \\longrightarrow 6\\text{CO}_2 + 6\\text{H}_2\\text{O} + \\text{ATP}",
       },
       {
         id: "sci101_q3",

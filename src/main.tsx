@@ -36,7 +36,7 @@ if (!navigator.locks) {
 
 preferLocalVoices();
 
-// Caches the whole app so it opens with no network and no server.
+// Caches the whole app so it opens with no network and no server, while checking for updates.
 if ((import.meta as any).env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js');
+  navigator.serviceWorker.register('/sw.js').then((reg) => reg.update()).catch(() => {});
 }

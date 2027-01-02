@@ -207,5 +207,7 @@ export interface ExamSessionState {
   /** Words heard but not yet finalised by the recognizer. */
   pendingSpeech?: { questionId: string; text: string } | null;
   examinerName?: string;
+  sheetSize?: SheetSize;
+  sheetOrientation?: SheetOrientation;
 }
 

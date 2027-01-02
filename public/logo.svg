@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="vs-bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2b4543" />
+      <stop offset="100%" stop-color="#3d5b59" />
+    </linearGradient>
+    <linearGradient id="vs-accent" x1="20" y1="36" x2="108" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f09278" />
+      <stop offset="100%" stop-color="#e07a5f" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle emblem base -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#vs-bg)" />
+  <rect x="7" y="7" width="114" height="114" rx="25" stroke="#fbf9f5" stroke-opacity="0.14" stroke-width="1.5" />
+
+  <!-- Outer acoustic soundwave arcs -->
+  <path d="M24 44C17.5 52.5 17.5 64.5 24 73" stroke="url(#vs-accent)" stroke-width="4.5" stroke-linecap="round" opacity="0.55" />
+  <path d="M104 44C110.5 52.5 110.5 64.5 104 73" stroke="url(#vs-accent)" stroke-width="4.5" stroke-linecap="round" opacity="0.55" />
+
+  <!-- Inner acoustic soundwave arcs -->
+  <path d="M34 49C30 54.5 30 62.5 34 68" stroke="url(#vs-accent)" stroke-width="4.5" stroke-linecap="round" />
+  <path d="M94 49C98 54.5 98 62.5 94 68" stroke="url(#vs-accent)" stroke-width="4.5" stroke-linecap="round" />
+
+  <!-- Microphone capsule -->
+  <rect x="50" y="22" width="28" height="44" rx="14" fill="#fbf9f5" />
+
+  <!-- Three subtle grille cuts on the mic capsule -->
+  <rect x="56.5" y="34" width="15" height="3.2" rx="1.6" fill="#3d5b59" opacity="0.28" />
+  <rect x="56.5" y="41" width="15" height="3.2" rx="1.6" fill="#3d5b59" opacity="0.28" />
+  <rect x="56.5" y="48" width="15" height="3.2" rx="1.6" fill="#3d5b59" opacity="0.28" />
+
+  <!-- Microphone cradle arc -->
+  <path d="M41 53C41 66.8 51.3 76 64 76C76.7 76 87 66.8 87 53" stroke="#fbf9f5" stroke-width="6" stroke-linecap="round" />
+
+  <!-- Fountain pen nib seamlessly integrated below cradle -->
+  <path d="M56 76H72L78 90L64 108L50 90L56 76Z" fill="#fbf9f5" />
+  <!-- Pen slit -->
+  <line x1="64" y1="90" x2="64" y2="108" stroke="#2f4b49" stroke-width="2.6" stroke-linecap="round" />
+  <!-- Coral-terracotta nib breather eye / live voice spark -->
+  <circle cx="64" cy="87" r="4.8" fill="#e07a5f" />
+</svg>

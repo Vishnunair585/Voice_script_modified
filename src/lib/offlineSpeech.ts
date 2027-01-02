@@ -1,12 +1,17 @@
 /**
- * Keeps speech on the device. By default Chrome sends microphone audio to a
- * server; `processLocally` (Chrome 139+) uses an installed language pack instead.
+ * Speech recognition wrapper that prefers on-device processing (Chrome 139+)
+ * whenever an offline language pack is genuinely installed, and falls back
+ * gracefully to standard browser SpeechRecognition otherwise.
  */
 const Recognition: any =
-  (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  typeof window !== "undefined"
+    ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    : undefined;
 
 export const onDeviceSupported =
-  !!Recognition && "processLocally" in Recognition.prototype && typeof Recognition.available === "function";
+  !!Recognition &&
+  "processLocally" in Recognition.prototype &&
+  typeof Recognition.available === "function";
 
 export type SpeechStatus = "ready" | "downloadable" | "downloading" | "unavailable" | "unsupported";
 
@@ -37,12 +42,35 @@ export async function installSpeechPack(lang = "en-US"): Promise<boolean> {
   }
 }
 
-/** A recognizer pinned to on-device processing. Falls back to en-US if `lang` has no pack. */
-export function createRecognizer(lang = "en-US"): any {
+/** Creates a recognizer using on-device processing only when the pack is actually installed. */
+export function createRecognizer(lang = "en-IN"): any {
   const recognizer = new Recognition();
-  if (onDeviceSupported) recognizer.processLocally = true;
-  recognizer.lang = readyLangs.has(lang) ? lang : "en-US";
+  if (onDeviceSupported && (readyLangs.has(lang) || readyLangs.has("en-US"))) {
+    recognizer.processLocally = true;
+    recognizer.lang = readyLangs.has(lang) ? lang : "en-US";
+  } else {
+    recognizer.lang = lang || "en-IN";
+  }
   return recognizer;
+}
+
+export function isPermissionPolicyError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || "").toLowerCase();
+  return (
+    msg.includes("permission policy") ||
+    msg.includes("permissions policy") ||
+    msg.includes("not allowed") ||
+    msg.includes("securityerror") ||
+    msg.includes("access denied")
+  );
+}
+
+export function formatSpeechErrorMessage(err: unknown): string {
+  if (isPermissionPolicyError(err)) {
+    return "Browser or preview frame blocked live SpeechRecognition permission. Use Chrome/Edge with microphone allowed (or open in a dedicated tab). You can still calibrate audio levels, test TTS, and use clickable voice commands below.";
+  }
+  const msg = String((err as any)?.message || err || "");
+  return msg || "Could not start speech recognition.";
 }
 
 /** Errors after which restarting the microphone would only loop. */

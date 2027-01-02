@@ -160,7 +160,7 @@ function renderInlineMarkdownAndChemicals(text: string, linePrefix = "md"): Reac
     if (part.startsWith("**") && part.endsWith("**")) {
       const inner = part.slice(2, -2);
       return (
-        <strong key={`${partKey}-strong`} style={{ fontWeight: 800, color: "#1c1917" }}>
+        <strong key={`${partKey}-strong`} style={{ fontWeight: 800, color: "inherit" }}>
           {renderInlineContent(inner, `${partKey}-strong`)}
         </strong>
       );
@@ -168,7 +168,7 @@ function renderInlineMarkdownAndChemicals(text: string, linePrefix = "md"): Reac
     if (part.startsWith("*") && part.endsWith("*")) {
       const inner = part.slice(1, -1);
       return (
-        <em key={`${partKey}-em`} style={{ fontStyle: "italic", color: "#1c1917" }}>
+        <em key={`${partKey}-em`} style={{ fontStyle: "italic", color: "inherit" }}>
           {renderInlineContent(inner, `${partKey}-em`)}
         </em>
       );
@@ -189,21 +189,21 @@ function renderTextWithMarkdownAndChemicals(text: string, blockPrefix = "block")
         
         if (trimmedLine.startsWith("### ")) {
           return (
-            <h3 key={lineKey} style={{ fontSize: "1.15em", fontWeight: "bold", color: "#1c1917", marginTop: "12px", marginBottom: "6px", fontFamily: "sans-serif" }}>
+            <h3 key={lineKey} style={{ fontSize: "1.15em", fontWeight: "bold", color: "inherit", marginTop: "12px", marginBottom: "6px" }}>
               {renderInlineMarkdownAndChemicals(trimmedLine.slice(4), lineKey)}
             </h3>
           );
         }
         if (trimmedLine.startsWith("## ")) {
           return (
-            <h2 key={lineKey} style={{ fontSize: "1.3em", fontWeight: "bold", color: "#1c1917", marginTop: "16px", marginBottom: "6px", fontFamily: "sans-serif" }}>
+            <h2 key={lineKey} style={{ fontSize: "1.3em", fontWeight: "bold", color: "inherit", marginTop: "16px", marginBottom: "6px" }}>
               {renderInlineMarkdownAndChemicals(trimmedLine.slice(3), lineKey)}
             </h2>
           );
         }
         if (trimmedLine.startsWith("# ")) {
           return (
-            <h1 key={lineKey} style={{ fontSize: "1.5em", fontWeight: "900", color: "#1c1917", marginTop: "20px", marginBottom: "8px", fontFamily: "sans-serif" }}>
+            <h1 key={lineKey} style={{ fontSize: "1.5em", fontWeight: "900", color: "inherit", marginTop: "20px", marginBottom: "8px" }}>
               {renderInlineMarkdownAndChemicals(trimmedLine.slice(2), lineKey)}
             </h1>
           );
@@ -212,7 +212,7 @@ function renderTextWithMarkdownAndChemicals(text: string, blockPrefix = "block")
           return (
             <div key={lineKey} style={{ display: "flex", alignItems: "start", gap: "8px", paddingLeft: "16px", margin: "2px 0" }}>
               <span style={{ color: "#2563eb", fontWeight: "bold", userSelect: "none" }}>•</span>
-              <div style={{ flex: 1, color: "#44403c" }}>
+              <div style={{ flex: 1, color: "inherit" }}>
                 {renderInlineMarkdownAndChemicals(trimmedLine.slice(2), lineKey)}
               </div>
             </div>
@@ -225,7 +225,7 @@ function renderTextWithMarkdownAndChemicals(text: string, blockPrefix = "block")
           return (
             <div key={lineKey} style={{ display: "flex", alignItems: "start", gap: "8px", paddingLeft: "16px", margin: "2px 0" }}>
               <span style={{ color: "#2563eb", fontWeight: "bold", userSelect: "none" }}>{num}.</span>
-              <div style={{ flex: 1, color: "#44403c" }}>
+              <div style={{ flex: 1, color: "inherit" }}>
                 {renderInlineMarkdownAndChemicals(content, lineKey)}
               </div>
             </div>
@@ -237,7 +237,7 @@ function renderTextWithMarkdownAndChemicals(text: string, blockPrefix = "block")
         }
         
         return (
-          <p key={lineKey} style={{ fontSize: "1em", color: "#44403c", lineHeight: "1.6", margin: "2px 0", fontFamily: "sans-serif" }}>
+          <p key={lineKey} style={{ fontSize: "1em", color: "inherit", lineHeight: "1.6", margin: "2px 0" }}>
             {renderInlineMarkdownAndChemicals(line, lineKey)}
           </p>
         );
@@ -246,11 +246,30 @@ function renderTextWithMarkdownAndChemicals(text: string, blockPrefix = "block")
   );
 }
 
-export function KaTeXText({ text }: { text: string }) {
-  const segments = React.useMemo(() => parseTextWithMathAndCode(text), [text]);
+export function KaTeXText({ text, inline = false, displayMath = false }: { text: string; inline?: boolean; displayMath?: boolean }) {
+  const segments = React.useMemo(() => parseTextWithMathAndCode(inline || displayMath ? "" : text), [text, inline, displayMath]);
+
+  if (displayMath) {
+    const cleaned = (text || "").replace(/^\$\$?|\$\$?$/g, "").trim();
+    if (!cleaned) return null;
+    try {
+      const html = katex.renderToString(cleaned, { displayMode: true, throwOnError: false });
+      return <span className="inline-block max-w-full overflow-x-auto align-middle" dangerouslySetInnerHTML={{ __html: html }} />;
+    } catch {
+      return <code className="font-mono">{cleaned}</code>;
+    }
+  }
+
+  if (inline) {
+    return (
+      <span className="inline leading-relaxed" style={{ color: "inherit" }}>
+        {renderInlineContent(text, "inline-only")}
+      </span>
+    );
+  }
 
   return (
-    <div style={{ whiteSpace: "pre-wrap", display: "flex", flexDirection: "column", gap: "12px", fontFamily: "sans-serif", color: "#44403c" }}>
+    <div style={{ whiteSpace: "pre-wrap", display: "flex", flexDirection: "column", gap: "12px", color: "inherit" }}>
       {segments.map((segment, index) => {
         if (segment.type === "code-block") {
           return (
@@ -278,7 +297,8 @@ export function KaTeXText({ text }: { text: string }) {
             return (
               <div
                 key={`seg-bmath-${index}`}
-                style={{ marginTop: "16px", marginBottom: "16px", overflowX: "auto", paddingTop: "12px", paddingBottom: "12px", paddingLeft: "16px", paddingRight: "16px", backgroundColor: "#faf9f6", border: "1px solid #e7e5e4", borderRadius: "8px", textAlign: "center" }}
+                className="bg-stone-50 dark:bg-stone-900/70 border border-stone-200 dark:border-stone-700"
+                style={{ marginTop: "12px", marginBottom: "12px", overflowX: "auto", paddingTop: "12px", paddingBottom: "12px", paddingLeft: "16px", paddingRight: "16px", borderRadius: "8px", textAlign: "center", color: "inherit" }}
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             );
@@ -299,7 +319,7 @@ export function KaTeXText({ text }: { text: string }) {
             return (
               <span
                 key={`seg-imath-${index}`}
-                style={{ display: "inline-block", paddingLeft: "4px", paddingRight: "4px", fontWeight: 600, color: "#0f172a", verticalAlign: "baseline" }}
+                style={{ display: "inline-block", paddingLeft: "4px", paddingRight: "4px", fontWeight: 600, color: "inherit", verticalAlign: "baseline" }}
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             );

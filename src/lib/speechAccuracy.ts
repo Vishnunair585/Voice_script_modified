@@ -392,10 +392,10 @@ export function normalizeAcademicSpeech(text: string, options?: { cleanFillers?:
     result = result.replace(pattern, replacement);
   }
 
-  // 3. Stutter / Hesitation Filler Word Filter (if requested or by default gentle)
+  // 3. Stutter / Hesitation Filler Word Filter (enabled by default)
   if (options?.cleanFillers !== false) {
-    // Only strip isolated stutter words, not legitimate parts of words
-    result = result.replace(/\b(?:um|uh|er|ah)\b/gi, "");
+    result = result.replace(/\b(?:um+|uh+|uhm+|er+|err+|ah+|ahh+|hm+|hmm+|eh+)\b/gi, "");
+    result = result.replace(/\b(?:you know|i mean)\b/gi, "");
   }
 
   // 4. Clean up spaces around punctuation

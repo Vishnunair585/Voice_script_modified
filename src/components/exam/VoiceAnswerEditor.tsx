@@ -4,16 +4,22 @@ import {
   CandidateAnswer,
   DiagramShape,
   CandidateAccommodations,
+  SheetSize,
+  SheetOrientation,
 } from "../../types";
+import { getSheetDimensions } from "../../lib/sheetDimensions";
 import { KaTeXText } from "../KaTeXText";
 import { DiagramCanvas } from "./DiagramCanvas";
 import {
   parseVoiceCommand,
   applyEditingAction,
   VoiceCommandAction,
+  isStopReadingCommand,
+  latexToSpokenEnglish,
+  RightPanelTab,
 } from "../../lib/voiceCommands";
 import { spokenMathToLaTeX, isLikelyMathExpression } from "../../lib/mathVoice";
-import { createRecognizer, FATAL_SPEECH_ERRORS } from "../../lib/offlineSpeech";
+import { createRecognizer, FATAL_SPEECH_ERRORS, formatSpeechErrorMessage } from "../../lib/offlineSpeech";
 import { parseDiagramVoiceCommand, isLikelyDiagramCommand } from "../../lib/diagramVoice";
 import { VoiceCommandCheatsheet, VoiceCommandItem } from "../VoiceCommandCheatsheet";
 import { soundFeedback, normalizeAcademicSpeech, getCleanMicAudioStream } from "../../lib/speechAccuracy";
@@ -47,6 +53,8 @@ interface VoiceAnswerEditorProps {
   accommodations: CandidateAccommodations;
   onNavigateNext: () => void;
   onNavigatePrev: () => void;
+  onNavigateToIndex?: (index: number) => void;
+  totalQuestions?: number;
   onTimeQuery: () => void;
   onGoToReview: () => void;
   hasPrev?: boolean;
@@ -55,6 +63,9 @@ interface VoiceAnswerEditorProps {
   micOn: boolean;
   onMicChange: (on: boolean) => void;
   onPendingSpeech: (pending: { questionId: string; text: string } | null) => void;
+  selectedDialect?: string;
+  sheetSize?: SheetSize;
+  sheetOrientation?: SheetOrientation;
 }
 
 export function VoiceAnswerEditor({
@@ -64,6 +75,8 @@ export function VoiceAnswerEditor({
   accommodations,
   onNavigateNext,
   onNavigatePrev,
+  onNavigateToIndex,
+  totalQuestions = 1,
   onTimeQuery,
   onGoToReview,
   hasPrev,
@@ -71,10 +84,16 @@ export function VoiceAnswerEditor({
   micOn,
   onMicChange,
   onPendingSpeech,
+  selectedDialect = "en-IN",
+  sheetSize = "A4",
+  sheetOrientation = "Portrait",
 }: VoiceAnswerEditorProps) {
+  const sheetSpec = getSheetDimensions(sheetSize, sheetOrientation);
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState("");
   const [lastCommandFeedback, setLastCommandFeedback] = useState<string | null>(null);
+  const [micBlockedNotice, setMicBlockedNotice] = useState<string | null>(null);
+  const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>("math");
   const [previewMath, setPreviewMath] = useState(true);
   const [isSpeakingTts, setIsSpeakingTts] = useState(false);
   const [showCheatsheet, setShowCheatsheet] = useState(true);
@@ -97,10 +116,10 @@ export function VoiceAnswerEditor({
   const SpeechRecognition =
     (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
-  // Auto-read question if candidate accommodation is enabled
+  // Auto-read question if candidate accommodation is enabled (formatted for clear speech)
   useEffect(() => {
     if (accommodations.autoReadQuestions) {
-      speakText(`Question ${question.number}. ${question.prompt}`);
+      speakText(`Question ${question.number}. ${latexToSpokenEnglish(question.prompt)}`);
     }
   }, [question.id]);
 
@@ -128,9 +147,10 @@ export function VoiceAnswerEditor({
     onPendingSpeech(interimTranscript ? { questionId: question.id, text: interimTranscript } : null);
   }, [interimTranscript]);
 
+  // Always start microphone automatically when entering the Exam Workspace
   useEffect(() => {
-    if (!micOn || !SpeechRecognition) return;
-    const id = setTimeout(() => startListening(), 0);
+    if (!SpeechRecognition) return;
+    const id = setTimeout(() => startListening(), 150);
     return () => clearTimeout(id);
   }, []);
 
@@ -141,7 +161,7 @@ export function VoiceAnswerEditor({
     isSpeakingTtsRef.current = true;
     setIsSpeakingTts(true);
 
-    const utterance = new SpeechSynthesisUtterance(text);
+    const utterance = new SpeechSynthesisUtterance(latexToSpokenEnglish(text));
     utterance.rate = accommodations.speechRate || 1.0;
     utterance.onstart = () => {
       isSpeakingTtsRef.current = true;
@@ -210,13 +230,14 @@ export function VoiceAnswerEditor({
 
   const startListening = () => {
     if (!SpeechRecognition) {
-      alert("Web Speech Recognition is not supported on this browser. Please use Chrome or Edge.");
+      setMicBlockedNotice("Speech recognition is not supported in this browser. Please use Chrome or Edge.");
       return;
     }
 
     try {
+      setMicBlockedNotice(null);
       hasAnnouncedMicActiveRef.current = false;
-      const recognizer = createRecognizer("en-US");
+      const recognizer = createRecognizer(selectedDialect || "en-IN");
       recognitionRef.current = recognizer;
       recognizer.continuous = true;
       recognizer.interimResults = true;
@@ -226,33 +247,28 @@ export function VoiceAnswerEditor({
         isListeningRef.current = true;
         setIsListening(true);
         onMicChange(true);
-        // Only announce and chime ONCE per intentional user activation.
-        // Web Speech API regularly restarts recognition after silence/onend, which must NOT re-announce!
+        setMicBlockedNotice(null);
         if (!hasAnnouncedMicActiveRef.current) {
           hasAnnouncedMicActiveRef.current = true;
           soundFeedback.play("mic_on");
-          setLastCommandFeedback("Microphone active. You may speak your answer or voice commands.");
-          if (accommodations.voiceFeedback && "speechSynthesis" in window) {
-            confirmFeedback("Microphone active");
-          }
+          setLastCommandFeedback("Always-on microphone active. Speak answers or voice commands.");
           setTimeout(() => {
-            setLastCommandFeedback((prev) => (prev?.includes("Microphone active") ? null : prev));
-          }, 3500);
+            setLastCommandFeedback((prev) => (prev?.includes("Always-on microphone") ? null : prev));
+          }, 3000);
         }
       };
 
       recognizer.onerror = (e: any) => {
-        if (e.error !== "no-speech") {
-          console.warn("Speech recognition error:", e.error);
-        }
+        if (e.error === "no-speech" || e.error === "aborted") return;
+        console.warn("Speech recognition error:", e.error);
         if (FATAL_SPEECH_ERRORS.has(e.error)) {
           isListeningRef.current = false;
           setIsListening(false);
           onMicChange(false);
-          setLastCommandFeedback(
+          setMicBlockedNotice(
             e.error === "language-not-supported"
-              ? "Offline speech pack is missing. Use the Download button above."
-              : "Microphone is blocked or unavailable."
+              ? "Offline speech pack is missing. Use the notice above or allow browser speech."
+              : formatSpeechErrorMessage(e.error)
           );
         }
       };
@@ -277,9 +293,6 @@ export function VoiceAnswerEditor({
       };
 
       recognizer.onresult = (event: any) => {
-        // Avoid picking up machine's own TTS output
-        if (isSpeakingTtsRef.current || ("speechSynthesis" in window && window.speechSynthesis.speaking)) return;
-
         let interim = "";
         let finalUtterance = "";
 
@@ -291,25 +304,43 @@ export function VoiceAnswerEditor({
           }
         }
 
+        const combined = (interim || finalUtterance).trim();
+
+        // ALWAYS allow interrupting TTS by saying "stop" / "stop reading" even while TTS is talking!
+        const ttsActive = isSpeakingTtsRef.current || ("speechSynthesis" in window && window.speechSynthesis.speaking);
+        if (ttsActive) {
+          if (combined && isStopReadingCommand(combined)) {
+            stopSpeakingTts();
+            soundFeedback.play("undo");
+            setLastCommandFeedback("Stopped reading");
+            setInterimTranscript("");
+            setTimeout(() => setLastCommandFeedback((p) => (p === "Stopped reading" ? null : p)), 2000);
+          }
+          return;
+        }
+
         setInterimTranscript(interim);
 
-        // Immediate recognition for urgent navigation and repeat commands from interim stream!
-        // This eliminates the 2-3 second delay where the user felt stuck waiting for isFinal.
+        // Immediate execution for urgent navigation, tab switching, stop, flag, and read commands
         if (interim.trim()) {
           const testParse = parseVoiceCommand(interim.trim());
           if (
             testParse.isCommand &&
-            (testParse.action.type === "NAVIGATE_NEXT" ||
+            (testParse.action.type === "STOP_READING" ||
+              testParse.action.type === "SWITCH_RIGHT_TAB" ||
+              testParse.action.type === "NAVIGATE_NEXT" ||
               testParse.action.type === "NAVIGATE_PREV" ||
+              testParse.action.type === "NAVIGATE_TO" ||
               testParse.action.type === "READ_QUESTION" ||
               testParse.action.type === "READ_ANSWER" ||
               testParse.action.type === "CHECK_TIME" ||
               testParse.action.type === "TOGGLE_FLAG" ||
               testParse.action.type === "TOGGLE_CHEATSHEET" ||
-              testParse.action.type === "GO_TO_REVIEW")
+              testParse.action.type === "GO_TO_REVIEW" ||
+              testParse.action.type === "SELECT_OPTION")
           ) {
             const now = Date.now();
-            if (now - lastExecutedCommandRef.current.time > 1100) {
+            if (now - lastExecutedCommandRef.current.time > 900) {
               lastExecutedCommandRef.current = {
                 text: interim.trim().toLowerCase(),
                 time: now,
@@ -324,9 +355,8 @@ export function VoiceAnswerEditor({
         if (finalUtterance.trim()) {
           const now = Date.now();
           const cleanUtterance = finalUtterance.trim().toLowerCase();
-          // Avoid double execution if already handled by the interim trigger
           if (
-            now - lastExecutedCommandRef.current.time < 1100 &&
+            now - lastExecutedCommandRef.current.time < 1000 &&
             (cleanUtterance.includes(lastExecutedCommandRef.current.text) ||
               lastExecutedCommandRef.current.text.includes(cleanUtterance))
           ) {
@@ -340,9 +370,10 @@ export function VoiceAnswerEditor({
       isListeningRef.current = true;
       recognizer.start();
     } catch (err) {
-      console.error("Failed to start speech recognition:", err);
+      console.warn("Failed to start speech recognition:", err);
       isListeningRef.current = false;
       setIsListening(false);
+      setMicBlockedNotice(formatSpeechErrorMessage(err));
     }
   };
 
@@ -368,6 +399,29 @@ export function VoiceAnswerEditor({
     if (parseResult.isCommand) {
       const action = parseResult.action;
 
+      // 0. Stop Reading Audio
+      if (action.type === "STOP_READING") {
+        stopSpeakingTts();
+        soundFeedback.play("undo");
+        setLastCommandFeedback("Stopped reading");
+        setTimeout(() => setLastCommandFeedback((prev) => (prev === "Stopped reading" ? null : prev)), 2500);
+        return;
+      }
+
+      // 0b. Switch Right Operations Panel Tab by Voice
+      if (action.type === "SWITCH_RIGHT_TAB") {
+        setRightPanelTab(action.tab);
+        soundFeedback.play("command_success");
+        const labelMap: Record<RightPanelTab, string> = {
+          math: "Maths commands",
+          signs: "Signs and symbols",
+          science: "Science commands",
+          diagrams: "Diagram commands",
+        };
+        confirmFeedback(`Opened ${labelMap[action.tab]}`);
+        return;
+      }
+
       // 1. Navigation
       if (action.type === "NAVIGATE_NEXT") {
         soundFeedback.play("page_turn");
@@ -381,23 +435,38 @@ export function VoiceAnswerEditor({
         onNavigatePrev();
         return;
       }
+      if (action.type === "NAVIGATE_TO") {
+        const targetIdx = action.questionNumber - 1;
+        if (onNavigateToIndex && targetIdx >= 0 && targetIdx < totalQuestions) {
+          soundFeedback.play("page_turn");
+          confirmFeedback(`Going to question ${action.questionNumber}`);
+          onNavigateToIndex(targetIdx);
+        } else {
+          confirmFeedback(`Question ${action.questionNumber} does not exist`);
+        }
+        return;
+      }
       if (action.type === "CHECK_TIME") {
         soundFeedback.play("command_success");
         confirmFeedback("Checking remaining time");
         onTimeQuery();
         return;
       }
-      if (action.type === "GO_TO_REVIEW") {
+      if (action.type === "GO_TO_REVIEW" || action.type === "SUBMIT_EXAM") {
         soundFeedback.play("command_success");
         confirmFeedback("Opening review summary");
         onGoToReview();
         return;
       }
       if (action.type === "READ_QUESTION") {
-        setLastCommandFeedback("Repeating question prompt aloud");
-        speakText(`Question ${question.number}. ${question.prompt}`);
+        const optionsText =
+          question.type === "mcq" && question.options
+            ? " Options: " + question.options.map((o) => `${o.key}: ${latexToSpokenEnglish(o.text)}`).join(". ")
+            : "";
+        setLastCommandFeedback("Reading question prompt aloud");
+        speakText(`Question ${question.number}. ${question.prompt}.${optionsText}`);
         setTimeout(() => {
-          setLastCommandFeedback((prev) => (prev === "Repeating question prompt aloud" ? null : prev));
+          setLastCommandFeedback((prev) => (prev === "Reading question prompt aloud" ? null : prev));
         }, 3500);
         return;
       }
@@ -657,22 +726,36 @@ export function VoiceAnswerEditor({
           </div>
         </div>
 
-        {/* Prompt Text */}
-        <div className={`mt-2.5 text-sm sm:text-base font-medium ${highContrast ? "text-yellow-200" : "text-stone-900 dark:text-stone-100"} leading-snug`}>
-          {question.prompt}
+        {/* Prompt Text — Rendered with KaTeX for crisp Math & Chemistry formatting */}
+        <div className={`mt-2.5 text-sm sm:text-base font-medium ${highContrast ? "text-yellow-200" : "text-stone-900 dark:text-stone-100"} leading-relaxed`}>
+          <KaTeXText text={question.prompt} inline />
         </div>
 
-        {/* Math Template Hint if available */}
+        {/* Voice feedback or mic notice strip */}
+        {(lastCommandFeedback || micBlockedNotice) && (
+          <div
+            role="status"
+            className={`mt-2 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between gap-2 border ${
+              micBlockedNotice
+                ? "bg-amber-50 dark:bg-amber-950/40 border-amber-400 text-amber-900 dark:text-amber-200"
+                : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+            }`}
+          >
+            <span>{lastCommandFeedback || micBlockedNotice}</span>
+          </div>
+        )}
+
+        {/* Math / Chemistry Expression Reference — Rendered with KaTeX */}
         {question.mathTemplate && (
-          <div className={`mt-2 p-2 rounded-lg border flex items-center justify-between text-xs ${
+          <div className={`mt-2 px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
             highContrast ? "bg-yellow-950/50 border-yellow-400 text-yellow-300" : "bg-blue-50/60 dark:bg-blue-950/40 border-blue-200 dark:border-blue-900"
           }`}>
-            <span className={highContrast ? "text-yellow-300 font-medium" : "text-blue-800 dark:text-blue-300 font-medium"}>
+            <span className={highContrast ? "text-yellow-300 font-medium" : "text-blue-800 dark:text-blue-300 font-bold"}>
               Expression reference:
             </span>
-            <span className={`font-mono font-bold ${highContrast ? "text-yellow-300" : "text-stone-800 dark:text-stone-200"}`}>
-              ${question.mathTemplate}$
-            </span>
+            <div className={`text-base ${highContrast ? "text-yellow-200" : "text-stone-900 dark:text-stone-100"}`}>
+              <KaTeXText text={question.mathTemplate} displayMath />
+            </div>
           </div>
         )}
       </div>
@@ -828,8 +911,8 @@ export function VoiceAnswerEditor({
                           >
                             {opt.key}
                           </span>
-                          <span className={`text-[11px] font-medium truncate ${highContrast ? "text-yellow-200 font-bold" : "text-stone-900 dark:text-stone-100"}`}>
-                            {opt.text}
+                          <span className={`text-xs font-medium overflow-x-auto ${highContrast ? "text-yellow-200 font-bold" : "text-stone-900 dark:text-stone-100"}`}>
+                            <KaTeXText text={opt.text} inline />
                           </span>
                         </button>
                       );
@@ -979,7 +1062,7 @@ export function VoiceAnswerEditor({
                         Selected Answer Option:
                       </span>
                       <span className="font-semibold">
-                        {question.options?.find((o) => o.key === answer.selectedOption)?.text}
+                        <KaTeXText text={question.options?.find((o) => o.key === answer.selectedOption)?.text || ""} inline />
                       </span>
                     </div>
                   </div>
@@ -1021,14 +1104,13 @@ export function VoiceAnswerEditor({
                 ) : null}
               </div>
 
-              {/* Template 2 Footer */}
               <div
                 className={`pt-1.5 mt-1.5 border-t shrink-0 flex items-center justify-between text-[10px] ${
                   highContrast ? "border-yellow-500 text-yellow-300" : "border-stone-200 dark:border-stone-800 text-stone-500"
                 }`}
               >
-                <span className="font-medium">Live Rendered Document View</span>
-                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">Single-Page Accessible View</span>
+                <span className="font-medium">Sheet: {sheetSpec.label} • {sheetSpec.orientation} ({sheetSpec.dimensionsLabel})</span>
+                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">Live KaTeX Preview</span>
               </div>
             </div>
           </div>
@@ -1041,6 +1123,12 @@ export function VoiceAnswerEditor({
             variant="side-panel"
             highContrast={highContrast}
             defaultTab="math"
+            activeTab={rightPanelTab}
+            onTabChange={(tab) => {
+              if (tab === "math" || tab === "signs" || tab === "science" || tab === "diagrams") {
+                setRightPanelTab(tab);
+              }
+            }}
             allowedTabs={["math", "signs", "science", "diagrams"]}
             title="Operations: Maths, Signs & Diagrams"
             hideNavigationCommands={true}

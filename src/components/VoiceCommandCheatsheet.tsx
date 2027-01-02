@@ -429,6 +429,8 @@ interface VoiceCommandCheatsheetProps {
   variant?: "default" | "side-panel";
   highContrast?: boolean;
   defaultTab?: "commands" | "math" | "signs" | "science" | "diagrams";
+  activeTab?: "commands" | "math" | "signs" | "science" | "diagrams";
+  onTabChange?: (tab: "commands" | "math" | "signs" | "science" | "diagrams") => void;
   allowedTabs?: ("commands" | "math" | "signs" | "science" | "diagrams")[];
   title?: string;
   hideNavigationCommands?: boolean;
@@ -441,14 +443,21 @@ export function VoiceCommandCheatsheet({
   variant = "default",
   highContrast = false,
   defaultTab = "commands",
+  activeTab: controlledActiveTab,
+  onTabChange,
   allowedTabs,
   title,
   hideNavigationCommands = false,
 }: VoiceCommandCheatsheetProps) {
   const [spokenFeedback, setSpokenFeedback] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"commands" | "math" | "signs" | "science" | "diagrams">(
+  const [internalActiveTab, setInternalActiveTab] = useState<"commands" | "math" | "signs" | "science" | "diagrams">(
     defaultTab || (allowedTabs && allowedTabs.length > 0 ? allowedTabs[0] : "commands")
   );
+  const activeTab = controlledActiveTab ?? internalActiveTab;
+  const setActiveTab = (tab: "commands" | "math" | "signs" | "science" | "diagrams") => {
+    setInternalActiveTab(tab);
+    onTabChange?.(tab);
+  };
   const [searchTerm, setSearchTerm] = useState("");
 
   const rawCommands = mode === "scribing" ? SCRIBING_COMMANDS : ANSWERING_COMMANDS;
@@ -592,6 +601,10 @@ export function VoiceCommandCheatsheet({
               );
             })}
           </div>
+
+          <p className={`text-[10px] font-mono text-center ${highContrast ? "text-yellow-300" : "text-stone-500 dark:text-stone-400"}`}>
+            Voice: "go to maths" • "signs" • "science" • "diagrams"
+          </p>
 
           <input
             type="text"

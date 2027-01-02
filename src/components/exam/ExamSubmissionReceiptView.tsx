@@ -3,7 +3,10 @@ import {
   ExamSubmissionReceipt,
   ExamAuditLogEntry,
   ExamPaper,
+  SheetSize,
+  SheetOrientation,
 } from "../../types";
+import { getSheetDimensions } from "../../lib/sheetDimensions";
 import { verifyReceiptIntegrity } from "../../lib/security";
 import { KaTeXText } from "../KaTeXText";
 import {
@@ -33,6 +36,8 @@ interface ExamSubmissionReceiptViewProps {
   auditLog: ExamAuditLogEntry[];
   examPaper?: ExamPaper | null;
   examinerName?: string;
+  sheetSize?: SheetSize;
+  sheetOrientation?: SheetOrientation;
   onStartNewExam: () => void;
   onBackToPreviousPage?: () => void;
   onViewSavedDocuments?: () => void;
@@ -43,10 +48,13 @@ export function ExamSubmissionReceiptView({
   auditLog,
   examPaper,
   examinerName,
+  sheetSize = "A4",
+  sheetOrientation = "Portrait",
   onStartNewExam,
   onBackToPreviousPage,
   onViewSavedDocuments,
 }: ExamSubmissionReceiptViewProps) {
+  const sheetSpec = getSheetDimensions(sheetSize, sheetOrientation);
   const [copiedHash, setCopiedHash] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -116,7 +124,11 @@ export function ExamSubmissionReceiptView({
           logging: false,
           letterRendering: true,
         },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        jsPDF: {
+          unit: sheetSpec.pdfUnit,
+          format: sheetSpec.pdfFormat,
+          orientation: sheetSpec.pdfOrientation,
+        },
       };
 
       await (html2pdf as any)().set(opt).from(element).save();
